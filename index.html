@@ -1,0 +1,212 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Calculator</title>
+  <style>
+    :root {
+      --bg: #0f1115; --panel: #181b22; --key: #232733; --key-hover: #2d3240;
+      --op: #ff9f0a; --op-hover: #ffb340; --text: #f2f4f8; --muted: #8a90a0;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center;
+      background: var(--bg); color: var(--text);
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    }
+    .calc {
+      width: min(360px, 100vw - 32px); background: var(--panel);
+      border-radius: 20px; padding: 16px; box-shadow: 0 20px 50px rgba(0,0,0,.4);
+    }
+    .history-head { display: flex; justify-content: space-between; align-items: center; color: var(--muted); font-size: 13px; }
+    .history-head button { background: none; border: none; color: var(--muted); cursor: pointer; font-size: 13px; }
+    .history-head button:hover { color: var(--text); }
+    .history {
+      list-style: none; margin: 8px 0 0; padding: 0; height: 160px; overflow-y: auto;
+      display: flex; flex-direction: column; gap: 6px; border-bottom: 1px solid #2a2e3a; padding-bottom: 8px;
+    }
+    .history li {
+      text-align: right; cursor: pointer; padding: 4px 6px; border-radius: 8px;
+    }
+    .history li:hover { background: var(--key); }
+    .history .expr { color: var(--muted); font-size: 13px; }
+    .history .res { font-size: 18px; }
+    .history .empty { color: var(--muted); text-align: center; cursor: default; margin: auto; }
+    .history .empty:hover { background: none; }
+    .display { text-align: right; padding: 12px 6px; }
+    .display .expr { color: var(--muted); min-height: 20px; font-size: 15px; word-break: break-all; }
+    .display .main { font-size: 40px; font-weight: 300; word-break: break-all; }
+    .keys { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+    .keys button {
+      height: 60px; border: none; border-radius: 14px; font-size: 22px;
+      background: var(--key); color: var(--text); cursor: pointer;
+    }
+    .keys button:hover { background: var(--key-hover); }
+    .keys button.op { background: var(--op); color: #1a1a1a; }
+    .keys button.op:hover { background: var(--op-hover); }
+    .keys button.fn { color: var(--op); }
+    .keys button.zero { grid-column: span 2; }
+  </style>
+</head>
+<body>
+  <div class="calc">
+    <div class="history-head">
+      <span>History</span>
+      <button id="clearHistory">Clear</button>
+    </div>
+    <ul class="history" id="history"></ul>
+
+    <div class="display">
+      <div class="expr" id="exprLine"></div>
+      <div class="main" id="mainLine">0</div>
+    </div>
+
+    <div class="keys">
+      <button class="fn" data-action="clear">AC</button>
+      <button class="fn" data-action="back">⌫</button>
+      <button class="fn" data-value="%">%</button>
+      <button class="op" data-value="/">÷</button>
+      <button data-value="7">7</button><button data-value="8">8</button><button data-value="9">9</button>
+      <button class="op" data-value="*">×</button>
+      <button data-value="4">4</button><button data-value="5">5</button><button data-value="6">6</button>
+      <button class="op" data-value="-">−</button>
+      <button data-value="1">1</button><button data-value="2">2</button><button data-value="3">3</button>
+      <button class="op" data-value="+">+</button>
+      <button class="zero" data-value="0">0</button>
+      <button data-value=".">.</button>
+      <button class="op" data-action="equals">=</button>
+    </div>
+  </div>
+
+  <script>
+    const mainLine = document.getElementById('mainLine');
+    const exprLine = document.getElementById('exprLine');
+    const historyEl = document.getElementById('history');
+    const STORAGE_KEY = 'calc-history';
+    const OPS = '+-*/';
+    const pretty = s => s.replace(/\*/g, '×').replace(/\//g, '÷').replace(/-/g, '−');
+
+    let input = '';
+    let justEvaluated = false;
+    let history = [];
+    try { history = JSON.parse(localStorage.getItem(STORAGE_KEY)) || []; } catch {}
+
+    function saveHistory() {
+      try { localStorage.setItem(STORAGE_KEY, JSON.stringify(history)); } catch {}
+    }
+
+    function renderHistory() {
+      historyEl.innerHTML = '';
+      if (!history.length) {
+        historyEl.innerHTML = '<li class="empty">No calculations yet</li>';
+        return;
+      }
+      history.forEach(item => {
+        const li = document.createElement('li');
+        li.innerHTML = `<div class="expr">${pretty(item.expr)} =</div><div class="res">${item.result}</div>`;
+        li.title = 'Click to reuse this result';
+        li.onclick = () => { input = String(item.result); justEvaluated = true; update(); };
+        historyEl.appendChild(li);
+      });
+      historyEl.scrollTop = historyEl.scrollHeight; // newest at the bottom, nearest the display
+    }
+
+    function update() {
+      mainLine.textContent = input ? pretty(input) : '0';
+    }
+
+    // Safe evaluator: only digits, operators, dots and percent are ever allowed in `input`.
+    function evaluate(expr) {
+      const tokens = expr.match(/\d*\.?\d+%?|[+\-*/]/g);
+      if (!tokens) return null;
+      const nums = [], ops = [];
+      const prec = o => (o === '+' || o === '-') ? 1 : 2;
+      const apply = () => {
+        const b = nums.pop(), a = nums.pop(), o = ops.pop();
+        nums.push(o === '+' ? a + b : o === '-' ? a - b : o === '*' ? a * b : a / b);
+      };
+      let expectNum = true, sign = 1;
+      for (const t of tokens) {
+        if (OPS.includes(t) && t.length === 1) {
+          if (expectNum && t === '-') { sign = -sign; continue; }
+          while (ops.length && prec(ops[ops.length - 1]) >= prec(t)) apply();
+          ops.push(t); expectNum = true;
+        } else {
+          let n = t.endsWith('%') ? parseFloat(t) / 100 : parseFloat(t);
+          nums.push(n * sign); sign = 1; expectNum = false;
+        }
+      }
+      if (expectNum) ops.pop(); // ignore trailing operator
+      while (ops.length) apply();
+      const r = nums[0];
+      if (!isFinite(r)) return 'Error';
+      return parseFloat(r.toPrecision(12));
+    }
+
+    function press(value) {
+      if (justEvaluated && !OPS.includes(value) && value !== '%') input = '';
+      justEvaluated = false;
+      const last = input.slice(-1);
+      if (OPS.includes(value)) {
+        if (!input && value !== '-') return;
+        if (OPS.includes(last)) input = input.slice(0, -1);
+      } else if (value === '.') {
+        const current = input.split(/[+\-*/]/).pop();
+        if (current.includes('.')) return;
+        if (!current) value = '0.';
+      } else if (value === '%') {
+        if (!/\d$/.test(input)) return;
+      } else if (last === '%') {
+        return;
+      }
+      input += value;
+      update();
+    }
+
+    function equals() {
+      if (!input) return;
+      const result = evaluate(input);
+      if (result === null) return;
+      exprLine.textContent = pretty(input) + ' =';
+      if (result !== 'Error') {
+        history.push({ expr: input, result });
+        if (history.length > 50) history.shift();
+        saveHistory(); renderHistory();
+        input = String(result);
+      } else {
+        input = '';
+        mainLine.textContent = 'Error';
+        justEvaluated = true;
+        return;
+      }
+      justEvaluated = true;
+      update();
+    }
+
+    function clearAll() { input = ''; exprLine.textContent = ''; update(); }
+    function back() { input = input.slice(0, -1); justEvaluated = false; update(); }
+
+    document.querySelector('.keys').addEventListener('click', e => {
+      const b = e.target.closest('button'); if (!b) return;
+      const a = b.dataset.action;
+      if (a === 'clear') clearAll();
+      else if (a === 'back') back();
+      else if (a === 'equals') equals();
+      else press(b.dataset.value);
+    });
+
+    document.addEventListener('keydown', e => {
+      if (/^[0-9.+\-*/%]$/.test(e.key)) press(e.key);
+      else if (e.key === 'Enter' || e.key === '=') { e.preventDefault(); equals(); }
+      else if (e.key === 'Backspace') back();
+      else if (e.key === 'Escape') clearAll();
+    });
+
+    document.getElementById('clearHistory').onclick = () => { history = []; saveHistory(); renderHistory(); };
+
+    renderHistory();
+    update();
+  </script>
+</body>
+</html>
