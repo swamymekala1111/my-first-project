@@ -85,7 +85,7 @@
     display: flex; justify-content: space-between; align-items: baseline; gap: 14px;
   }
   .entry span { color: var(--ink-soft); font-size: 15px; overflow-wrap: anywhere; }
-  .entry strong { font-size: 19px; font-weight: 600; text-align: right; overflow-wrap: anywhere; max-width: 60%; flex-shrink: 0; }
+  .entry strong { font-size: 19px; font-weight: 600; text-align: right; white-space: pre-line; overflow-wrap: anywhere; max-width: 60%; flex-shrink: 0; }
   @media (hover: hover) { .entry:hover { background: var(--rule); } }
   .entry:active { background: var(--rule); }
   .entry:focus-visible { outline-offset: -3px; }
@@ -114,6 +114,8 @@
     font-size: 50px; line-height: 1.15; min-height: 58px; font-weight: 600;
     overflow-x: auto; white-space: nowrap; scrollbar-width: none;
   }
+  .main.wrap { white-space: normal; line-height: 1.15; min-height: 0; }
+  .alt { font-size: 21px; line-height: 1.4; color: var(--body-soft); }
   .main.m { font-size: 36px; line-height: 58px; } .main.s { font-size: 26px; line-height: 58px; }
 
   .keys { display: grid; grid-template-columns: repeat(4, 1fr); gap: 11px 10px; margin-top: 14px; }
@@ -215,6 +217,7 @@
     <div class="screen" aria-live="polite">
       <div class="sub" id="sub"></div>
       <div class="main" id="main">0</div>
+      <div id="alts"></div>
     </div>
 
     <div class="keys" id="keys" data-panel="calc">
@@ -453,9 +456,11 @@ function evaluate(expr) {
 }
 const isSum = s => /[\d.%][+\-*/]|%/.test(s.replace(/e[+-]/g, 'e'));
 
-function show(main, sub) {
+function show(main, sub, alts) {
   const m = $('main'); m.textContent = main; $('sub').textContent = sub;
-  m.className = 'main' + (main.length > 21 ? ' s' : main.length > 13 ? ' m' : '');
+  m.className = 'main' + (main.length > 21 ? ' s' : main.length > 13 ? ' m' : '') + (alts ? ' wrap' : '');
+  $('sub').hidden = !!alts;
+  $('alts').replaceChildren(...(alts || []).map(t => { const d = document.createElement('div'); d.className = 'alt'; d.textContent = t; return d; }));
   m.scrollLeft = m.scrollWidth;
 }
 function drawCalc() {
@@ -529,25 +534,34 @@ function span(from, to, count) {
   if (b < a) return { msg: 'End date is before start' };
   const end = b + (count ? DAY : 0);
   let months = 0; while (addMonths(a, months + 1) <= end) months++;
-  const rest = Math.round((end - addMonths(a, months)) / DAY), y = Math.floor(months / 12), m = months % 12;
-  const parts = [y && plural(y, 'year'), m && plural(m, 'month'), rest && plural(rest, 'day')].filter(Boolean);
-  return { days: Math.round((end - a) / DAY), months, rest, parts: months ? parts.join(', ') : '' };
+  return { days: Math.round((end - a) / DAY), months, rest: Math.round((end - addMonths(a, months)) / DAY) };
 }
+// The same period in years, months and days, largest unit first: ['1 year', '12 months', '365 days']
+function units({ days, months, rest }) {
+  const y = Math.floor(months / 12), m = months % 12;
+  const list = (...p) => p.filter(([n]) => n).map(([n, w]) => plural(n, w)).join(', ');
+  const out = [plural(days, 'day')];
+  if (months) out.unshift(list([months, 'month'], [rest, 'day']));
+  if (y) out.unshift(list([y, 'year'], [m, 'month'], [rest, 'day']));
+  return out;
+}
+const unitsText = u => u.length > 1 ? `${u[0]} (${u.slice(1).join(' or ')})` : u[0];
 const toToday = { d: true, i: true };
 function refreshToday() { const t = iso(new Date()); if (toToday.d) $('dTo').value = t; if (toToday.i) $('iTo').value = t; }
 function setCount(v) { settings.countStart = v; document.querySelectorAll('[data-count]').forEach(c => c.checked = v); saveSettings(); }
 
 let dateResult = null;
 function drawDate() {
-  const from = $('dFrom').value, to = $('dTo').value, r = span(from, to, settings.countStart);
+  const from = $('dFrom').value, to = $('dTo').value, r = calendarSpan(from, to, settings.countStart);
   dateResult = r.msg ? null : r;
   $('saveDate').disabled = $('toInterest').disabled = !dateResult;
   if (r.msg) { show('0 days', r.msg); return; }
-  show(plural(r.days, 'day'), calendarSpan(from, to, settings.countStart).parts);
+  const [first, ...others] = units(r);
+  show(first, '', others);
 }
 $('saveDate').onclick = () => {
   const from = $('dFrom').value, to = $('dTo').value;
-  addEntry({ mode: 'date', text: `${niceDate(from)} to ${niceDate(to)}`, show: plural(dateResult.days, 'day'), data: { from, to, count: settings.countStart } });
+  addEntry({ mode: 'date', text: `${niceDate(from)} to ${niceDate(to)}`, show: units(dateResult).join('\n'), data: { from, to, count: settings.countStart } });
 };
 $('toInterest').onclick = () => {
   $('iFrom').value = $('dFrom').value; $('iTo').value = $('dTo').value; toToday.i = toToday.d;
@@ -556,8 +570,8 @@ $('toInterest').onclick = () => {
 
 /* ---------- interest ---------- */
 const readNum = id => { const s = $(id).value.replace(/[,\s₹%]/g, ''); return /^(\d+\.?\d*|\.\d+)$/.test(s) ? parseFloat(s) : null; };
-// Time in months: whole calendar months, plus leftover days out of 30. Date to same date
-// (1 Jan to 1 Jan) is always whole months, even when the start day is counted.
+// Date to same date (24 Dec to 24 Dec) is whole months or years, so the start day is not added
+// and one year is 12 months and 365 days. Other dates count the start day when asked.
 function calendarSpan(from, to, count) {
   const exact = span(from, to, false);
   return exact.months && !exact.rest ? exact : span(from, to, count);
@@ -579,19 +593,19 @@ function drawInterest() {
   const dates = settings.time === 'dates';
   $('iDates').hidden = $('iCount').hidden = !dates; $('iDaysWrap').hidden = dates; $('iFreqWrap').hidden = settings.type !== 'compound';
   const p = readNum('iP'), rate = readNum('iR'); let days, msg = '';
-  if (dates) { const s = span($('iFrom').value, $('iTo').value, settings.countStart); days = s.days; msg = s.msg || ''; }
+  if (dates) { const s = calendarSpan($('iFrom').value, $('iTo').value, settings.countStart); days = s.days; msg = s.msg || ''; }
   else { days = readNum('iDays'); if (days === null) msg = 'Enter the number of days'; else if (days % 1) msg = 'Days must be a whole number'; }
   if (rate === null) msg = 'Enter the rate'; if (p === null) msg = 'Enter the principal';
   const byMonth = settings.basis === '30';
   let years = null, period = '';
   if (days != null && !(days % 1)) {
-    const m = !byMonth ? null : dates ? calendarSpan($('iFrom').value, $('iTo').value, settings.countStart) : monthsFromDays(days);
-    years = m ? (m.months + m.rest / 30) / 12 : days / 365;
-    period = m ? [m.months && plural(m.months, 'month'), (m.rest || !m.months) && plural(m.rest, 'day')].filter(Boolean).join(', ') : plural(days, 'day');
+    const m = dates ? calendarSpan($('iFrom').value, $('iTo').value, settings.countStart) : { days, ...monthsFromDays(days) };
+    years = byMonth ? (m.months + m.rest / 30) / 12 : days / 365;
+    period = byMonth || dates ? unitsText(units(m)) : plural(days, 'day');
   }
   const hint = [];
   if (rate !== null) hint.push(settings.unit === 'month' ? `₹${fmtNum(rate)} per 100 a month is ${fmtNum(+(rate * 12).toFixed(2))}% per year.` : `${fmtNum(rate)}% per year is ₹${fmtNum(+(rate / 12).toFixed(2))} per 100 a month.`);
-  if (years !== null) hint.push(byMonth ? `Time counted: ${period}. Leftover days are out of 30.` : `${plural(days, 'day')} ÷ 365 = ${fmtNum(+years.toFixed(2))} years.`);
+  if (years !== null) hint.push(byMonth ? 'Leftover days are charged out of 30.' : `${plural(days, 'day')} ÷ 365 = ${fmtNum(+years.toFixed(2))} years.`);
   $('iHint').textContent = hint.join(' ');
   intResult = null;
   if (!msg) {
