@@ -105,6 +105,7 @@
     flex: 0 0 auto; background: var(--body); color: var(--body-ink);
     border-radius: 24px 24px 0 0; padding: 12px 16px calc(18px + env(safe-area-inset-bottom));
     display: flex; flex-direction: column; min-height: 0; position: relative; z-index: 1;
+    box-shadow: 0 60px 0 var(--body);
   }
   .slot { height: 8px; margin: 0 2px 12px; border-radius: 4px; background: var(--slot); }
   .screen { background: var(--screen); border-radius: 14px; padding: 10px 16px 8px; text-align: right; }
@@ -130,12 +131,14 @@
   /* Forms */
   .form-mode .machine { flex: 0 1 auto; }
   .form { overflow-y: auto; margin: 14px -4px 0; padding: 2px 4px; display: grid; gap: 10px; }
-  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-  .field { display: grid; gap: 4px; min-width: 0; font-size: 15px; }
+  .two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .field { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; min-width: 0; font-size: 15px; }
   .field input, .field select, dialog input {
     width: 100%; min-width: 0; height: 48px; border: 0; border-radius: 11px; padding: 0 12px;
     background: var(--field); color: var(--field-ink); font-size: 18px; font-weight: 600;
   }
+  .field input[type="date"] { -webkit-appearance: none; appearance: none; max-width: 100%; }
+  .field input::-webkit-date-and-time-value { text-align: left; margin: 0; }
   .hint { margin: 0; font-size: 14px; font-weight: 400; color: var(--body-soft); }
   .seg { border: 0; margin: 0; padding: 0; min-width: 0; }
   .seg legend { padding: 0 0 4px; font-size: 15px; }
@@ -179,7 +182,7 @@
     .app { height: min(100dvh, 900px); padding-block: 16px; }
     body { display: grid; align-content: center; }
     .app { width: 430px; }
-    .machine { border-radius: 24px; }
+    .machine { border-radius: 24px; box-shadow: none; }
   }
   @media (prefers-reduced-motion: reduce) { *, .print { animation: none !important; transition: none !important; } }
 </style>
@@ -540,7 +543,7 @@ function drawDate() {
   dateResult = r.msg ? null : r;
   $('saveDate').disabled = $('toInterest').disabled = !dateResult;
   if (r.msg) { show('0 days', r.msg); return; }
-  show(plural(r.days, 'day'), r.parts);
+  show(plural(r.days, 'day'), calendarSpan(from, to, settings.countStart).parts);
 }
 $('saveDate').onclick = () => {
   const from = $('dFrom').value, to = $('dTo').value;
@@ -555,7 +558,7 @@ $('toInterest').onclick = () => {
 const readNum = id => { const s = $(id).value.replace(/[,\s₹%]/g, ''); return /^(\d+\.?\d*|\.\d+)$/.test(s) ? parseFloat(s) : null; };
 // Time in months: whole calendar months, plus leftover days out of 30. Date to same date
 // (1 Jan to 1 Jan) is always whole months, even when the start day is counted.
-function monthsFromDates(from, to, count) {
+function calendarSpan(from, to, count) {
   const exact = span(from, to, false);
   return exact.months && !exact.rest ? exact : span(from, to, count);
 }
@@ -582,7 +585,7 @@ function drawInterest() {
   const byMonth = settings.basis === '30';
   let years = null, period = '';
   if (days != null && !(days % 1)) {
-    const m = !byMonth ? null : dates ? monthsFromDates($('iFrom').value, $('iTo').value, settings.countStart) : monthsFromDays(days);
+    const m = !byMonth ? null : dates ? calendarSpan($('iFrom').value, $('iTo').value, settings.countStart) : monthsFromDays(days);
     years = m ? (m.months + m.rest / 30) / 12 : days / 365;
     period = m ? [m.months && plural(m.months, 'month'), (m.rest || !m.months) && plural(m.rest, 'day')].filter(Boolean).join(', ') : plural(days, 'day');
   }
