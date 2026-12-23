@@ -47,7 +47,7 @@
   :focus-visible { outline: 3px solid var(--op); outline-offset: 2px; }
 
   .app {
-    height: 100dvh; max-width: 430px; margin: 0 auto;
+    height: 100vh; height: 100dvh; max-width: 430px; margin: 0 auto;
     display: flex; flex-direction: column;
     padding-top: env(safe-area-inset-top);
   }
@@ -120,7 +120,7 @@
 
   .keys { display: grid; grid-template-columns: repeat(4, 1fr); gap: 11px 10px; margin-top: 14px; }
   .keys button {
-    height: clamp(46px, 7.4dvh, 64px); border: 0; border-radius: 13px;
+    height: clamp(46px, 7.4vh, 64px); height: clamp(46px, 7.4dvh, 64px); border: 0; border-radius: 13px;
     background: var(--key); color: var(--key-ink); font-size: 27px; font-weight: 600; padding: 4px 0 0;
     box-shadow: 0 4px 0 var(--key-edge); transition: transform .08s ease-out, box-shadow .08s ease-out;
     user-select: none; -webkit-user-select: none;
@@ -181,7 +181,7 @@
     .notice button { padding: 0 8px; }
   }
   @media (min-width: 600px) and (min-height: 700px) {
-    .app { height: min(100dvh, 900px); padding-block: 16px; }
+    .app { height: min(100vh, 900px); height: min(100dvh, 900px); padding-block: 16px; }
     body { display: grid; align-content: center; }
     .app { width: 430px; }
     .machine { border-radius: 24px; box-shadow: none; }
@@ -332,7 +332,7 @@ const group = int => int.replace(/(\d)(?=(\d\d)+\d$)/g, '$1,');
 function fmtNum(s) {
   return String(s).replace(/(\d+)(\.\d*)?(e[+-]?\d+)?/g, (_, i, d = '', e = '') => group(i) + d + e);
 }
-const pretty = s => fmtNum(s).replace(/(?<!e)-/g, '−').replace(/\*/g, '×').replace(/\//g, '÷');
+const pretty = s => fmtNum(s).replace(/e?-/g, m => m === '-' ? '−' : m).replace(/\*/g, '×').replace(/\//g, '÷');
 const money = n => {
   const s = n.toFixed(2);
   return '₹' + (s.includes('e') ? s : fmtNum(s.replace(/\.00$/, '')));
@@ -427,24 +427,34 @@ function reuse(e) {
 const OPS = '+-*/', NUM = '(?:\\d+\\.?\\d*|\\.\\d+)(?:e[+-]?\\d+)?%?';
 let input = '', evaluated = false, lastSum = '';
 const isOp = c => c !== '' && OPS.includes(c);
-const currentNumber = () => input.split(/(?<!e)[+\-*/]/).pop();
+const currentNumber = () => input.replace(/e[+-]/g, 'e').split(/[+\-*/]/).pop();
 
+// Binary fractions leave tiny errors (0.1 + 0.2, 100.1 - 100). Products are trimmed to 15
+// digits; sums are rounded at the decimal place their inputs can carry. Whole numbers are kept exact.
+const tidy = x => Number.isSafeInteger(x) || !isFinite(x) ? x : parseFloat(x.toPrecision(15));
+function tidySum(x, a, b) {
+  const places = 14 - Math.ceil(Math.log10(Math.max(Math.abs(a), Math.abs(b))));
+  return Number.isSafeInteger(x) || !(places >= 0 && places <= 100) ? x : parseFloat(x.toFixed(places));
+}
 function evaluate(expr) {
   const tokens = expr.match(new RegExp(NUM + '|[+\\-*/]', 'g')) || [];
   const nums = [], ops = [], prec = o => (o === '+' || o === '-') ? 1 : 2;
-  const apply = () => { const b = nums.pop(), a = nums.pop(), o = ops.pop(); nums.push(o === '+' ? a + b : o === '-' ? a - b : o === '*' ? a * b : a / b); };
+  const apply = () => {
+    const b = nums.pop(), a = nums.pop(), o = ops.pop();
+    nums.push(o === '+' ? tidySum(a + b, a, b) : o === '-' ? tidySum(a - b, a, b) : tidy(o === '*' ? a * b : a / b));
+  };
   let wantNum = true, sign = 1;
   for (const [k, t] of tokens.entries()) {
     if (isOp(t)) {
       if (wantNum) { if (t === '-') sign = -sign; continue; }
-      while (ops.length && prec(ops.at(-1)) >= prec(t)) apply();
+      while (ops.length && prec(ops[ops.length - 1]) >= prec(t)) apply();
       ops.push(t); wantNum = true;
     } else {
       let n = parseFloat(t);
       if (t.endsWith('%')) {
         n /= 100;
         // 50+10% adds 10% of the 50; in 50*10% the percentage is just 0.1.
-        if ('+-'.includes(ops.at(-1) ?? '*') && !'*/'.includes(tokens[k + 1] ?? '+')) n *= nums.at(-1);
+        if ('+-'.includes(ops[ops.length - 1] ?? '*') && !'*/'.includes(tokens[k + 1] ?? '+')) n = tidy(n * nums[nums.length - 1]);
       }
       nums.push(sign * n); sign = 1; wantNum = false;
     }
@@ -452,7 +462,7 @@ function evaluate(expr) {
   if (!nums.length) return null;
   if (wantNum && ops.length) ops.pop();
   while (ops.length) apply();
-  return isFinite(nums[0]) ? parseFloat(nums[0].toPrecision(14)) : 'Error';
+  return isFinite(nums[0]) ? tidy(nums[0]) : 'Error';
 }
 const isSum = s => /[\d.%][+\-*/]|%/.test(s.replace(/e[+-]/g, 'e'));
 
@@ -474,9 +484,11 @@ function press(v) {
   if (evaluated && !isOp(v) && v !== '%') input = '';
   evaluated = false;
   const cur = currentNumber();
+  if (cur.includes('e') && !isOp(v) && v !== '%') return;
   if (isOp(v)) {
     if (!input || input === '-') { input = v === '-' ? '-' : ''; return drawCalc(); }
-    if (isOp(last)) input = input.slice(0, -1);
+    if (v === '-' && (last === '*' || last === '/')) { input += v; return drawCalc(); }
+    while (isOp(input.slice(-1))) input = input.slice(0, -1);
   } else if (v === '.') {
     if (cur.includes('.') || cur.endsWith('%')) return;
     if (!cur) v = '0.';
@@ -500,10 +512,12 @@ function equals() {
 }
 function action(a) {
   if (a === 'equals') return equals();
-  if (a === 'clear' || (evaluated && /e/.test(input))) input = ''; else input = input.slice(0, -1);
+  const big = /(?:\d+\.?\d*|\.\d+)e[+-]?\d+%?$/.exec(input);
+  input = a === 'clear' ? '' : input.slice(0, big ? -big[0].length : -1);
   evaluated = false; drawCalc();
 }
 $('keys').addEventListener('mousedown', e => e.preventDefault());
+document.addEventListener('click', e => { const b = e.target.closest('.bar button, .entry, .older, .notice button, .toast button'); if (b && e.detail) b.blur(); });
 $('keys').addEventListener('click', e => { const b = e.target.closest('button'); if (b) b.dataset.a ? action(b.dataset.a) : press(b.dataset.v); });
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape' && !$('menu').hidden) { openMenu(false); $('modeBtn').focus(); return; }
