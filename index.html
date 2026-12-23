@@ -1,212 +1,641 @@
 <!doctype html>
-<html lang="en">
+<html lang="en-IN">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Calculator</title>
-  <style>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#a9c9c4" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0b2226" media="(prefers-color-scheme: dark)">
+<title>Calculator</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anek+Latin:wght@400;500;600;700&display=swap">
+<style>
+  :root {
+    --desk: #a9c9c4; --desk-ink: #113b40;
+    --paper: #fbfdfb; --ink: #17363a; --ink-soft: #587276; --rule: #d9e5e1;
+    --body: #17565c; --body-ink: #eaf4f1; --body-soft: #a9cbc7; --slot: #0c3438;
+    --screen: #0e3f44;
+    --key: #f2f8f5; --key-edge: #b5cfc9; --key-ink: #143d42;
+    --op: #f6b93b; --op-edge: #c58a14; --op-ink: #3b2a03;
+    --go: #e8573a; --go-edge: #a93720;
+    --field: #f2f8f5; --field-ink: #143d42;
+    color-scheme: light;
+  }
+  @media (prefers-color-scheme: dark) {
     :root {
-      --bg: #0f1115; --panel: #181b22; --key: #232733; --key-hover: #2d3240;
-      --op: #ff9f0a; --op-hover: #ffb340; --text: #f2f4f8; --muted: #8a90a0;
+      --desk: #0b2226; --desk-ink: #d3e6e2;
+      --paper: #d9e5e0; --ink: #15343a; --ink-soft: #46625f; --rule: #bccfc9;
+      --body: #16464c; --slot: #061a1d; --screen: #0a2c31;
+      --key: #28626a; --key-edge: #0d3439; --key-ink: #f0f8f6;
+      --op: #e8ab30; --op-edge: #94670d;
+      --go: #dd5237; --go-edge: #8b2c19;
+      --field: #0d343a; --field-ink: #f0f8f6;
+      color-scheme: dark;
     }
-    * { box-sizing: border-box; }
-    body {
-      margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center;
-      background: var(--bg); color: var(--text);
-      font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-    }
-    .calc {
-      width: min(360px, 100vw - 32px); background: var(--panel);
-      border-radius: 20px; padding: 16px; box-shadow: 0 20px 50px rgba(0,0,0,.4);
-    }
-    .history-head { display: flex; justify-content: space-between; align-items: center; color: var(--muted); font-size: 13px; }
-    .history-head button { background: none; border: none; color: var(--muted); cursor: pointer; font-size: 13px; }
-    .history-head button:hover { color: var(--text); }
-    .history {
-      list-style: none; margin: 8px 0 0; padding: 0; height: 160px; overflow-y: auto;
-      display: flex; flex-direction: column; gap: 6px; border-bottom: 1px solid #2a2e3a; padding-bottom: 8px;
-    }
-    .history li {
-      text-align: right; cursor: pointer; padding: 4px 6px; border-radius: 8px;
-    }
-    .history li:hover { background: var(--key); }
-    .history .expr { color: var(--muted); font-size: 13px; }
-    .history .res { font-size: 18px; }
-    .history .empty { color: var(--muted); text-align: center; cursor: default; margin: auto; }
-    .history .empty:hover { background: none; }
-    .display { text-align: right; padding: 12px 6px; }
-    .display .expr { color: var(--muted); min-height: 20px; font-size: 15px; word-break: break-all; }
-    .display .main { font-size: 40px; font-weight: 300; word-break: break-all; }
-    .keys { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
-    .keys button {
-      height: 60px; border: none; border-radius: 14px; font-size: 22px;
-      background: var(--key); color: var(--text); cursor: pointer;
-    }
-    .keys button:hover { background: var(--key-hover); }
-    .keys button.op { background: var(--op); color: #1a1a1a; }
-    .keys button.op:hover { background: var(--op-hover); }
-    .keys button.fn { color: var(--op); }
-    .keys button.zero { grid-column: span 2; }
-  </style>
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html, body { height: 100%; }
+  body {
+    margin: 0; background: var(--desk); color: var(--desk-ink);
+    font: 500 16px/1.35 "Anek Latin", system-ui, sans-serif;
+    font-variant-numeric: tabular-nums;
+    -webkit-tap-highlight-color: transparent;
+  }
+  button, input, select { font: inherit; color: inherit; }
+  button { cursor: pointer; touch-action: manipulation; }
+  :focus-visible { outline: 3px solid var(--op); outline-offset: 2px; }
+
+  .app {
+    height: 100dvh; max-width: 430px; margin: 0 auto;
+    display: flex; flex-direction: column;
+    padding-top: env(safe-area-inset-top);
+  }
+
+  /* Top bar */
+  .bar { display: flex; align-items: center; gap: 4px; padding: 10px 14px 8px; position: relative; z-index: 5; }
+  .bar button { border: 0; background: none; border-radius: 10px; min-height: 44px; padding: 0 12px; font-weight: 600; }
+  .bar button:active { background: rgb(0 0 0 / .1); }
+  .mode-btn { font-size: 21px; font-weight: 700 !important; display: flex; align-items: center; gap: 8px; margin-right: auto; }
+  .mode-btn svg { transition: transform .18s ease-out; }
+  .mode-btn[aria-expanded="true"] svg { transform: rotate(180deg); }
+  .menu {
+    position: absolute; top: 58px; left: 14px; width: min(310px, calc(100% - 28px));
+    background: var(--paper); color: var(--ink); border-radius: 14px; padding: 6px;
+    box-shadow: 0 14px 40px rgb(5 35 40 / .35);
+  }
+  .menu button { width: 100%; display: block; text-align: left; padding: 10px 12px; font-size: 17px; }
+  .menu small { display: block; font-size: 14px; font-weight: 400; color: var(--ink-soft); }
+  .menu button[aria-current="true"] { background: var(--rule); }
+  .menu hr { border: 0; border-top: 1px solid var(--rule); margin: 6px 12px; }
+
+  /* Paper roll */
+  .tape {
+    flex: 1 1 0; min-height: 96px; margin: 0 26px; background: var(--paper); color: var(--ink);
+    display: flex; flex-direction: column; overflow: hidden; padding-top: 10px;
+    -webkit-mask: linear-gradient(#000 0 0) 0 7px / 100% 100% no-repeat, conic-gradient(from 135deg at top, #0000, #000 1deg 89deg, #0000 90deg) 0 0 / 14px 7px repeat-x;
+    mask: linear-gradient(#000 0 0) 0 7px / 100% 100% no-repeat, conic-gradient(from 135deg at top, #0000, #000 1deg 89deg, #0000 90deg) 0 0 / 14px 7px repeat-x;
+  }
+  .app:has(.notice:not([hidden])) .tape { min-height: 0; }
+  .scroll { flex: 1; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; }
+  .rows { list-style: none; margin: auto 0 0; padding: 4px 0 8px; }
+  .rows .day { padding: 8px 16px 2px; font-size: 14px; color: var(--ink-soft); }
+  .entry {
+    width: 100%; border: 0; background: none; padding: 6px 16px; text-align: left;
+    display: flex; justify-content: space-between; align-items: baseline; gap: 14px;
+  }
+  .entry span { color: var(--ink-soft); font-size: 15px; overflow-wrap: anywhere; }
+  .entry strong { font-size: 19px; font-weight: 600; text-align: right; overflow-wrap: anywhere; max-width: 60%; flex-shrink: 0; }
+  @media (hover: hover) { .entry:hover { background: var(--rule); } }
+  .entry:active { background: var(--rule); }
+  .entry:focus-visible { outline-offset: -3px; }
+  .older { display: block; margin: 6px auto; border: 0; background: none; color: var(--ink); text-decoration: underline; min-height: 40px; }
+  .empty { margin: auto; padding: 16px 28px; text-align: center; color: var(--ink-soft); }
+  .print { animation: print .26s cubic-bezier(.2,.8,.3,1); }
+  @keyframes print { from { transform: translateY(var(--h, 36px)); } }
+
+  .notice { margin: 0 26px; padding: 10px 14px; background: var(--op); color: var(--op-ink); font-size: 15px; }
+  .notice.full { background: var(--go); color: #fff; }
+  .notice p { margin: 0; font-weight: 600; }
+  .notice div { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .notice button { border: 0; border-radius: 8px; min-height: 40px; padding: 0 12px; font-weight: 600; background: #fff; color: #3b2a03; }
+
+  /* Machine */
+  .machine {
+    flex: 0 0 auto; background: var(--body); color: var(--body-ink);
+    border-radius: 24px 24px 0 0; padding: 12px 16px calc(18px + env(safe-area-inset-bottom));
+    display: flex; flex-direction: column; min-height: 0; position: relative; z-index: 1;
+  }
+  .slot { height: 8px; margin: 0 2px 12px; border-radius: 4px; background: var(--slot); }
+  .screen { background: var(--screen); border-radius: 14px; padding: 10px 16px 8px; text-align: right; }
+  .sub { min-height: 24px; font-size: 17px; font-weight: 400; color: var(--body-soft); overflow-wrap: anywhere; }
+  .main {
+    font-size: 50px; line-height: 1.15; min-height: 58px; font-weight: 600;
+    overflow-x: auto; white-space: nowrap; scrollbar-width: none;
+  }
+  .main.m { font-size: 36px; line-height: 58px; } .main.s { font-size: 26px; line-height: 58px; }
+
+  .keys { display: grid; grid-template-columns: repeat(4, 1fr); gap: 11px 10px; margin-top: 14px; }
+  .keys button {
+    height: clamp(46px, 7.4dvh, 64px); border: 0; border-radius: 13px;
+    background: var(--key); color: var(--key-ink); font-size: 27px; font-weight: 600; padding: 4px 0 0;
+    box-shadow: 0 4px 0 var(--key-edge); transition: transform .08s ease-out, box-shadow .08s ease-out;
+    user-select: none; -webkit-user-select: none;
+  }
+  .keys button:active, .keys button.down { transform: translateY(4px); box-shadow: 0 0 0 var(--key-edge); }
+  .keys .fn { background: #7fb0ab; color: #0c3438; --key-edge: #4c827d; }
+  .keys .op { background: var(--op); color: var(--op-ink); --key-edge: var(--op-edge); }
+  .keys .go { background: var(--go); color: #fff; --key-edge: var(--go-edge); }
+
+  /* Forms */
+  .form-mode .machine { flex: 0 1 auto; }
+  .form { overflow-y: auto; margin: 14px -4px 0; padding: 2px 4px; display: grid; gap: 10px; }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .field { display: grid; gap: 4px; min-width: 0; font-size: 15px; }
+  .field input, .field select, dialog input {
+    width: 100%; min-width: 0; height: 48px; border: 0; border-radius: 11px; padding: 0 12px;
+    background: var(--field); color: var(--field-ink); font-size: 18px; font-weight: 600;
+  }
+  .hint { margin: 0; font-size: 14px; font-weight: 400; color: var(--body-soft); }
+  .seg { border: 0; margin: 0; padding: 0; min-width: 0; }
+  .seg legend { padding: 0 0 4px; font-size: 15px; }
+  .seg > div { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; background: var(--screen); border-radius: 11px; padding: 4px; }
+  .seg label { position: relative; cursor: pointer; }
+  .seg input { position: absolute; inset: 0; opacity: 0; margin: 0; cursor: pointer; }
+  .seg span { display: grid; place-items: center; min-height: 40px; border-radius: 8px; padding: 2px 6px; text-align: center; font-size: 15px; line-height: 1.15; }
+  .seg input:checked + span { background: var(--op); color: var(--op-ink); font-weight: 600; }
+  .seg input:focus-visible + span { outline: 3px solid #fff; }
+  .check { display: flex; align-items: center; gap: 10px; min-height: 40px; }
+  .check input { width: 22px; height: 22px; accent-color: var(--op); margin: 0; }
+  .actions { display: flex; gap: 10px; padding: 14px 0 4px; }
+  .btn {
+    flex: 1; min-height: 50px; border: 0; border-radius: 13px; font-weight: 600; font-size: 17px; padding: 0 10px;
+    background: var(--op); color: var(--op-ink); box-shadow: 0 4px 0 var(--op-edge); transition: transform .08s, box-shadow .08s;
+  }
+  .btn.second { background: var(--key); color: var(--key-ink); box-shadow: 0 4px 0 var(--key-edge); }
+  .btn:active { transform: translateY(4px); box-shadow: none; }
+  .btn:disabled { opacity: .45; cursor: default; transform: none; }
+
+  .expanded .machine { display: none; }
+  .expanded .tape { margin-bottom: 0; }
+
+  dialog { border: 0; border-radius: 18px; padding: 20px; width: min(360px, calc(100% - 32px)); background: var(--body); color: var(--body-ink); }
+  dialog::backdrop { background: rgb(4 25 28 / .6); }
+  dialog h2 { margin: 0 0 6px; font-size: 21px; } dialog p { margin: 0 0 14px; }
+  .toast {
+    position: fixed; left: 50%; bottom: calc(24px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 20;
+    display: flex; align-items: center; gap: 12px; background: var(--slot); color: #fff; border-radius: 12px; padding: 8px 8px 8px 16px;
+    box-shadow: 0 8px 30px rgb(0 0 0 / .35); white-space: nowrap; min-height: 50px;
+  }
+  .toast button { border: 0; border-radius: 8px; min-height: 40px; padding: 0 14px; background: var(--op); color: var(--op-ink); font-weight: 600; }
+
+  @media (max-height: 700px) {
+    .keys { gap: 8px; margin-top: 10px; }
+    .keys button { height: 42px; font-size: 23px; }
+    .notice { padding-block: 6px; font-size: 14px; }
+    .notice button { padding: 0 8px; }
+  }
+  @media (min-width: 600px) and (min-height: 700px) {
+    .app { height: min(100dvh, 900px); padding-block: 16px; }
+    body { display: grid; align-content: center; }
+    .app { width: 430px; }
+    .machine { border-radius: 24px; }
+  }
+  @media (prefers-reduced-motion: reduce) { *, .print { animation: none !important; transition: none !important; } }
+</style>
 </head>
 <body>
-  <div class="calc">
-    <div class="history-head">
-      <span>History</span>
-      <button id="clearHistory">Clear</button>
+<div class="app" id="app">
+  <header class="bar">
+    <button class="mode-btn" id="modeBtn" aria-haspopup="true" aria-expanded="false" aria-controls="menu">
+      <span id="modeName">Calculator</span>
+      <svg width="14" height="9" viewBox="0 0 14 9" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 2l5 5 5-5"/></svg>
+    </button>
+    <button id="expandBtn" aria-pressed="false">Expand</button>
+    <button id="clearBtn">Clear</button>
+    <nav class="menu" id="menu" aria-label="Modes" hidden>
+      <button data-mode="calc">Calculator<small>Everyday sums</small></button>
+      <button data-mode="date">Date<small>Days from a date until today</small></button>
+      <button data-mode="interest">Interest<small>Amount from principal, rate and days</small></button>
+      <hr>
+      <button id="limitBtn">History limit<small id="limitInfo"></small></button>
+    </nav>
+  </header>
+
+  <section class="tape" aria-label="History">
+    <div class="scroll" id="scroll"></div>
+  </section>
+  <div class="notice" id="notice" role="status" hidden></div>
+
+  <main class="machine">
+    <div class="slot"></div>
+    <div class="screen" aria-live="polite">
+      <div class="sub" id="sub"></div>
+      <div class="main" id="main">0</div>
     </div>
-    <ul class="history" id="history"></ul>
 
-    <div class="display">
-      <div class="expr" id="exprLine"></div>
-      <div class="main" id="mainLine">0</div>
+    <div class="keys" id="keys" data-panel="calc">
+      <button class="fn" data-a="clear" aria-label="Clear all">AC</button>
+      <button class="fn" data-a="back" aria-label="Delete last digit">⌫</button>
+      <button class="fn" data-v="%" aria-label="Percent">%</button>
+      <button class="op" data-v="/" aria-label="Divide">÷</button>
+      <button data-v="7">7</button><button data-v="8">8</button><button data-v="9">9</button>
+      <button class="op" data-v="*" aria-label="Multiply">×</button>
+      <button data-v="4">4</button><button data-v="5">5</button><button data-v="6">6</button>
+      <button class="op" data-v="-" aria-label="Subtract">−</button>
+      <button data-v="1">1</button><button data-v="2">2</button><button data-v="3">3</button>
+      <button class="op" data-v="+" aria-label="Add">+</button>
+      <button data-v="0">0</button><button data-v="00">00</button><button data-v="." aria-label="Decimal point">.</button>
+      <button class="go" data-a="equals" aria-label="Equals">=</button>
     </div>
 
-    <div class="keys">
-      <button class="fn" data-action="clear">AC</button>
-      <button class="fn" data-action="back">⌫</button>
-      <button class="fn" data-value="%">%</button>
-      <button class="op" data-value="/">÷</button>
-      <button data-value="7">7</button><button data-value="8">8</button><button data-value="9">9</button>
-      <button class="op" data-value="*">×</button>
-      <button data-value="4">4</button><button data-value="5">5</button><button data-value="6">6</button>
-      <button class="op" data-value="-">−</button>
-      <button data-value="1">1</button><button data-value="2">2</button><button data-value="3">3</button>
-      <button class="op" data-value="+">+</button>
-      <button class="zero" data-value="0">0</button>
-      <button data-value=".">.</button>
-      <button class="op" data-action="equals">=</button>
+    <form class="form" id="dateForm" data-panel="date" hidden>
+      <div class="two">
+        <label class="field">From<input type="date" id="dFrom" max="9999-12-31"></label>
+        <label class="field">To<input type="date" id="dTo" max="9999-12-31"></label>
+      </div>
+      <label class="check"><input type="checkbox" data-count> Count the start day</label>
+    </form>
+    <div class="actions" data-panel="date" hidden>
+      <button class="btn second" id="toInterest">Use for interest</button>
+      <button class="btn" id="saveDate">Save to history</button>
     </div>
-  </div>
 
-  <script>
-    const mainLine = document.getElementById('mainLine');
-    const exprLine = document.getElementById('exprLine');
-    const historyEl = document.getElementById('history');
-    const STORAGE_KEY = 'calc-history';
-    const OPS = '+-*/';
-    const pretty = s => s.replace(/\*/g, '×').replace(/\//g, '÷').replace(/-/g, '−');
+    <form class="form" id="intForm" data-panel="interest" hidden>
+      <div class="two">
+        <label class="field">Principal (₹)<input id="iP" inputmode="decimal" autocomplete="off" placeholder="1,00,000"></label>
+        <label class="field">Rate<input id="iR" inputmode="decimal" autocomplete="off" placeholder="2"></label>
+      </div>
+      <fieldset class="seg"><legend>Rate is in</legend><div>
+        <label><input type="radio" name="unit" value="month"><span>₹ per 100 a month</span></label>
+        <label><input type="radio" name="unit" value="year"><span>% per year</span></label>
+      </div></fieldset>
+      <fieldset class="seg"><legend>Time</legend><div>
+        <label><input type="radio" name="time" value="dates"><span>From dates</span></label>
+        <label><input type="radio" name="time" value="days"><span>Number of days</span></label>
+      </div></fieldset>
+      <div class="two" id="iDates">
+        <label class="field">From<input type="date" id="iFrom" max="9999-12-31"></label>
+        <label class="field">To<input type="date" id="iTo" max="9999-12-31"></label>
+      </div>
+      <label class="check" id="iCount"><input type="checkbox" data-count> Count the start day</label>
+      <label class="field" id="iDaysWrap">Days<input id="iDays" inputmode="numeric" autocomplete="off" placeholder="90"></label>
+      <fieldset class="seg"><legend>Interest type</legend><div>
+        <label><input type="radio" name="type" value="simple"><span>Simple</span></label>
+        <label><input type="radio" name="type" value="compound"><span>Compound</span></label>
+      </div></fieldset>
+      <label class="field" id="iFreqWrap">Add interest to principal
+        <select id="iFreq"><option value="1">Every year</option><option value="2">Every 6 months</option><option value="4">Every 3 months</option><option value="12">Every month</option></select>
+      </label>
+      <fieldset class="seg"><legend>Count time as</legend><div>
+        <label><input type="radio" name="basis" value="30"><span>30-day months</span></label>
+        <label><input type="radio" name="basis" value="365"><span>365-day year</span></label>
+      </div></fieldset>
+      <p class="hint" id="iHint"></p>
+    </form>
+    <div class="actions" data-panel="interest" hidden>
+      <button class="btn" id="saveInt">Save to history</button>
+    </div>
+  </main>
+</div>
 
-    let input = '';
-    let justEvaluated = false;
-    let history = [];
-    try { history = JSON.parse(localStorage.getItem(STORAGE_KEY)) || []; } catch {}
+<dialog id="limitDlg" aria-labelledby="limitTitle">
+  <form method="dialog" id="limitForm">
+    <h2 id="limitTitle">History limit</h2>
+    <p>Nothing is deleted when you reach it. You get a notice and choose what to do.</p>
+    <label class="field">Results to keep<input id="limitInput" type="number" min="1" max="20000" step="1" inputmode="numeric" required></label>
+    <div class="actions">
+      <button class="btn second" type="button" id="limitCancel">Cancel</button>
+      <button class="btn" type="submit">Save limit</button>
+    </div>
+  </form>
+</dialog>
+<div class="toast" id="toast" role="status" hidden><span></span><button>Undo</button></div>
 
-    function saveHistory() {
-      try { localStorage.setItem(STORAGE_KEY, JSON.stringify(history)); } catch {}
+<script>
+const $ = id => document.getElementById(id);
+const HISTORY_KEY = 'calc-history', SETTINGS_KEY = 'calc-settings', MAX_LIMIT = 20000, PAGE = 200;
+const NAMES = { calc: 'Calculator', date: 'Date', interest: 'Interest' };
+
+/* ---------- storage ---------- */
+function load(key, fallback) { try { return JSON.parse(localStorage.getItem(key)) ?? fallback; } catch { return fallback; } }
+let history = load(HISTORY_KEY, []);
+if (!Array.isArray(history)) history = [];
+const settings = Object.assign(
+  { limit: 1000, mode: 'calc', countStart: true, unit: 'month', time: 'dates', type: 'simple', basis: '30', freq: '1' },
+  load(SETTINGS_KEY, {}));
+let storageFull = false, warnHidden = false, shown = PAGE;
+
+function store(list) {
+  try { localStorage.setItem(HISTORY_KEY, JSON.stringify(list)); storageFull = false; return true; }
+  catch { storageFull = true; return false; }
+}
+function saveSettings() { try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); } catch {} }
+
+function addEntry(entry) {
+  if (history.length >= settings.limit) { renderNotice(); return false; }
+  const next = [...history, { ...entry, t: Date.now() }];
+  if (!store(next)) { renderNotice(); return false; }
+  history = next;
+  renderHistory(true);
+  return true;
+}
+
+/* ---------- number formatting ---------- */
+const group = int => int.replace(/(\d)(?=(\d\d)+\d$)/g, '$1,');
+function fmtNum(s) {
+  return String(s).replace(/(\d+)(\.\d*)?(e[+-]?\d+)?/g, (_, i, d = '', e = '') => group(i) + d + e);
+}
+const pretty = s => fmtNum(s).replace(/(?<!e)-/g, '−').replace(/\*/g, '×').replace(/\//g, '÷');
+const money = n => {
+  const s = n.toFixed(2);
+  return '₹' + (s.includes('e') ? s : fmtNum(s.replace(/\.00$/, '')));
+};
+const plural = (n, w) => `${fmtNum(n)} ${w}${n === 1 ? '' : 's'}`;
+
+/* ---------- history ---------- */
+function describe(e) {
+  if (e.mode === 'date' || e.mode === 'interest') return [e.text, e.show];
+  return [pretty(e.expr), pretty(e.result)];
+}
+function dayName(t) {
+  const d = new Date(t), today = new Date(), y = new Date(); y.setDate(y.getDate() - 1);
+  if (d.toDateString() === today.toDateString()) return 'Today';
+  if (d.toDateString() === y.toDateString()) return 'Yesterday';
+  return d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
+}
+function renderHistory(printed) {
+  const box = $('scroll'); box.textContent = '';
+  if (!history.length) {
+    const p = document.createElement('p'); p.className = 'empty';
+    p.textContent = 'Your results print here. Tap one to use it again.'; box.append(p);
+  } else {
+    const start = Math.max(0, history.length - shown);
+    if (start) {
+      const b = document.createElement('button'); b.className = 'older'; b.textContent = 'Show older results';
+      b.onclick = () => { const h = box.scrollHeight; shown += PAGE; renderHistory(); box.scrollTop = box.scrollHeight - h; };
+      box.append(b);
     }
-
-    function renderHistory() {
-      historyEl.innerHTML = '';
-      if (!history.length) {
-        historyEl.innerHTML = '<li class="empty">No calculations yet</li>';
-        return;
-      }
-      history.forEach(item => {
-        const li = document.createElement('li');
-        li.innerHTML = `<div class="expr">${pretty(item.expr)} =</div><div class="res">${item.result}</div>`;
-        li.title = 'Click to reuse this result';
-        li.onclick = () => { input = String(item.result); justEvaluated = true; update(); };
-        historyEl.appendChild(li);
-      });
-      historyEl.scrollTop = historyEl.scrollHeight; // newest at the bottom, nearest the display
-    }
-
-    function update() {
-      mainLine.textContent = input ? pretty(input) : '0';
-    }
-
-    // Safe evaluator: only digits, operators, dots and percent are ever allowed in `input`.
-    function evaluate(expr) {
-      const tokens = expr.match(/\d*\.?\d+%?|[+\-*/]/g);
-      if (!tokens) return null;
-      const nums = [], ops = [];
-      const prec = o => (o === '+' || o === '-') ? 1 : 2;
-      const apply = () => {
-        const b = nums.pop(), a = nums.pop(), o = ops.pop();
-        nums.push(o === '+' ? a + b : o === '-' ? a - b : o === '*' ? a * b : a / b);
-      };
-      let expectNum = true, sign = 1;
-      for (const t of tokens) {
-        if (OPS.includes(t) && t.length === 1) {
-          if (expectNum && t === '-') { sign = -sign; continue; }
-          while (ops.length && prec(ops[ops.length - 1]) >= prec(t)) apply();
-          ops.push(t); expectNum = true;
-        } else {
-          let n = t.endsWith('%') ? parseFloat(t) / 100 : parseFloat(t);
-          nums.push(n * sign); sign = 1; expectNum = false;
-        }
-      }
-      if (expectNum) ops.pop(); // ignore trailing operator
-      while (ops.length) apply();
-      const r = nums[0];
-      if (!isFinite(r)) return 'Error';
-      return parseFloat(r.toPrecision(12));
-    }
-
-    function press(value) {
-      if (justEvaluated && !OPS.includes(value) && value !== '%') input = '';
-      justEvaluated = false;
-      const last = input.slice(-1);
-      if (OPS.includes(value)) {
-        if (!input && value !== '-') return;
-        if (OPS.includes(last)) input = input.slice(0, -1);
-      } else if (value === '.') {
-        const current = input.split(/[+\-*/]/).pop();
-        if (current.includes('.')) return;
-        if (!current) value = '0.';
-      } else if (value === '%') {
-        if (!/\d$/.test(input)) return;
-      } else if (last === '%') {
-        return;
-      }
-      input += value;
-      update();
-    }
-
-    function equals() {
-      if (!input) return;
-      const result = evaluate(input);
-      if (result === null) return;
-      exprLine.textContent = pretty(input) + ' =';
-      if (result !== 'Error') {
-        history.push({ expr: input, result });
-        if (history.length > 50) history.shift();
-        saveHistory(); renderHistory();
-        input = String(result);
-      } else {
-        input = '';
-        mainLine.textContent = 'Error';
-        justEvaluated = true;
-        return;
-      }
-      justEvaluated = true;
-      update();
-    }
-
-    function clearAll() { input = ''; exprLine.textContent = ''; update(); }
-    function back() { input = input.slice(0, -1); justEvaluated = false; update(); }
-
-    document.querySelector('.keys').addEventListener('click', e => {
-      const b = e.target.closest('button'); if (!b) return;
-      const a = b.dataset.action;
-      if (a === 'clear') clearAll();
-      else if (a === 'back') back();
-      else if (a === 'equals') equals();
-      else press(b.dataset.value);
+    const ul = document.createElement('ul'); ul.className = 'rows';
+    let last = '';
+    history.slice(start).forEach(e => {
+      const day = e.t ? dayName(e.t) : '';
+      if (day && day !== last) { const d = document.createElement('li'); d.className = 'day'; d.textContent = day; ul.append(d); last = day; }
+      const li = document.createElement('li'), b = document.createElement('button'), l = document.createElement('span'), r = document.createElement('strong');
+      b.className = 'entry'; [l.textContent, r.textContent] = describe(e);
+      b.append(l, r); b.onclick = () => reuse(e); li.append(b); ul.append(li);
     });
+    box.append(ul);
+    if (printed) { ul.style.setProperty('--h', ul.lastChild.offsetHeight + 'px'); ul.classList.add('print'); }
+    box.scrollTop = box.scrollHeight;
+  }
+  $('clearBtn').disabled = !history.length;
+  $('limitInfo').textContent = `${fmtNum(history.length)} of ${fmtNum(settings.limit)} used`;
+  renderNotice();
+}
+function renderNotice() {
+  const n = $('notice'), used = history.length, lim = settings.limit;
+  const full = used >= lim || storageFull, warn = !full && used >= lim * .9 && !warnHidden;
+  n.hidden = !full && !warn; n.classList.toggle('full', full); n.textContent = '';
+  if (n.hidden) return;
+  const p = document.createElement('p'), row = document.createElement('div');
+  p.textContent = storageFull ? 'This browser has no space left. New results are not being saved.'
+    : full ? `History is full: ${fmtNum(used)} of ${fmtNum(lim)}. New results are not being saved.`
+    : `History almost full: ${fmtNum(used)} of ${fmtNum(lim)}`;
+  const btn = (t, f) => { const b = document.createElement('button'); b.textContent = t; b.onclick = f; row.append(b); };
+  if (!storageFull && lim < MAX_LIMIT) {
+    const up = Math.min(MAX_LIMIT, Math.max(lim * 2, used + 1));
+    btn(`Raise limit to ${fmtNum(up)}`, () => setLimit(up));
+  }
+  if (full) {
+    const k = Math.min(used, Math.max(Math.ceil(lim * .1), used - lim + 1));
+    btn(`Delete oldest ${fmtNum(k)}`, () => removeOldest(k));
+    btn('Clear all', () => removeOldest(used));
+  } else btn('Dismiss', () => { warnHidden = true; renderNotice(); });
+  n.append(p, row);
+  $('scroll').scrollTop = $('scroll').scrollHeight;
+}
+function setLimit(n) { settings.limit = n; warnHidden = false; saveSettings(); renderHistory(); }
 
-    document.addEventListener('keydown', e => {
-      if (/^[0-9.+\-*/%]$/.test(e.key)) press(e.key);
-      else if (e.key === 'Enter' || e.key === '=') { e.preventDefault(); equals(); }
-      else if (e.key === 'Backspace') back();
-      else if (e.key === 'Escape') clearAll();
-    });
+let toastTimer;
+function toast(text, undo) {
+  const t = $('toast'), b = t.querySelector('button');
+  t.querySelector('span').textContent = text; b.hidden = !undo; t.hidden = false;
+  b.onclick = () => { t.hidden = true; undo(); };
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.hidden = true, undo ? 8000 : 2500);
+}
+function removeOldest(k) {
+  if (!k) return;
+  const removed = history.slice(0, k);
+  history = history.slice(k); store(history); warnHidden = false; shown = PAGE; renderHistory();
+  toast(`${plural(k, 'result')} deleted`, () => { history = [...removed, ...history]; store(history); renderHistory(); });
+}
+function reuse(e) {
+  setExpanded(false);
+  if (e.mode === 'date') { $('dFrom').value = e.data.from; $('dTo').value = e.data.to; setCount(e.data.count); toToday.d = false; setMode('date'); }
+  else if (e.mode === 'interest') { fillInterest(e.data); setMode('interest'); }
+  else { input = String(e.result); evaluated = true; lastSum = e.expr; setMode('calc'); }
+}
 
-    document.getElementById('clearHistory').onclick = () => { history = []; saveHistory(); renderHistory(); };
+/* ---------- calculator ---------- */
+const OPS = '+-*/', NUM = '(?:\\d+\\.?\\d*|\\.\\d+)(?:e[+-]?\\d+)?%?';
+let input = '', evaluated = false, lastSum = '';
+const isOp = c => c !== '' && OPS.includes(c);
+const currentNumber = () => input.split(/(?<!e)[+\-*/]/).pop();
 
-    renderHistory();
-    update();
-  </script>
+function evaluate(expr) {
+  const tokens = expr.match(new RegExp(NUM + '|[+\\-*/]', 'g')) || [];
+  const nums = [], ops = [], prec = o => (o === '+' || o === '-') ? 1 : 2;
+  const apply = () => { const b = nums.pop(), a = nums.pop(), o = ops.pop(); nums.push(o === '+' ? a + b : o === '-' ? a - b : o === '*' ? a * b : a / b); };
+  let wantNum = true, sign = 1;
+  for (const t of tokens) {
+    if (isOp(t)) {
+      if (wantNum) { if (t === '-') sign = -sign; continue; }
+      while (ops.length && prec(ops.at(-1)) >= prec(t)) apply();
+      ops.push(t); wantNum = true;
+    } else { nums.push(sign * (t.endsWith('%') ? parseFloat(t) / 100 : parseFloat(t))); sign = 1; wantNum = false; }
+  }
+  if (!nums.length) return null;
+  if (wantNum && ops.length) ops.pop();
+  while (ops.length) apply();
+  return isFinite(nums[0]) ? parseFloat(nums[0].toPrecision(14)) : 'Error';
+}
+const isSum = s => /[\d.%][+\-*/]|%/.test(s.replace(/e[+-]/g, 'e'));
+
+function show(main, sub) {
+  const m = $('main'); m.textContent = main; $('sub').textContent = sub;
+  m.className = 'main' + (main.length > 21 ? ' s' : main.length > 13 ? ' m' : '');
+  m.scrollLeft = m.scrollWidth;
+}
+function drawCalc() {
+  if (evaluated) return show(pretty(input), lastSum ? pretty(lastSum) + ' =' : '');
+  let sub = '';
+  if (isSum(input) && !isOp(input.slice(-1))) { const r = evaluate(input); if (r !== null && r !== 'Error') sub = '= ' + pretty(r); }
+  show(input ? pretty(input) : '0', sub);
+}
+function press(v) {
+  const last = input.slice(-1);
+  if (evaluated && !isOp(v) && v !== '%') input = '';
+  evaluated = false;
+  const cur = currentNumber();
+  if (isOp(v)) {
+    if (!input || input === '-') { input = v === '-' ? '-' : ''; return drawCalc(); }
+    if (isOp(last)) input = input.slice(0, -1);
+  } else if (v === '.') {
+    if (cur.includes('.') || cur.endsWith('%')) return;
+    if (!cur) v = '0.';
+  } else if (v === '%') { if (!/\d$/.test(input)) return drawCalc(); }
+  else {
+    if (cur.endsWith('%')) return;
+    if (!cur && v === '00') v = '0';
+    if (cur === '0') { if (/^0+$/.test(v)) return; input = input.slice(0, -1); }
+  }
+  input += v; drawCalc();
+}
+function equals() {
+  if (evaluated || !isSum(input)) return;
+  while (isOp(input.slice(-1))) input = input.slice(0, -1);
+  if (!isSum(input)) return drawCalc();
+  const r = evaluate(input);
+  if (r === 'Error') { show("Can't divide by 0", pretty(input) + ' ='); input = ''; return; }
+  const expr = input;
+  lastSum = expr; input = String(r); evaluated = true; drawCalc();
+  addEntry({ mode: 'calc', expr, result: r });
+}
+function action(a) {
+  if (a === 'equals') return equals();
+  if (a === 'clear' || (evaluated && /e/.test(input))) input = ''; else input = input.slice(0, -1);
+  evaluated = false; drawCalc();
+}
+$('keys').addEventListener('mousedown', e => e.preventDefault());
+$('keys').addEventListener('click', e => { const b = e.target.closest('button'); if (b) b.dataset.a ? action(b.dataset.a) : press(b.dataset.v); });
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && !$('menu').hidden) { openMenu(false); $('modeBtn').focus(); return; }
+  if (settings.mode !== 'calc' || $('limitDlg').open || !$('menu').hidden || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.key === 'Enter' && e.target.closest('button')) return;
+  const map = { Enter: 'equals', '=': 'equals', Backspace: 'back', Escape: 'clear' };
+  let sel;
+  if (map[e.key]) { action(map[e.key]); sel = `[data-a="${map[e.key]}"]`; }
+  else if (/^[0-9.+\-*/%]$/.test(e.key)) { press(e.key); sel = `[data-v="${e.key}"]`; }
+  else return;
+  e.preventDefault();
+  const b = $('keys').querySelector(sel); b.classList.add('down'); setTimeout(() => b.classList.remove('down'), 90);
+});
+
+/* ---------- dates ---------- */
+const DAY = 86400000;
+const iso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const parseDate = s => { const m = /^(\d{4})-(\d\d)-(\d\d)$/.exec(s); return m ? Date.UTC(+m[1], m[2] - 1, +m[3]) : null; };
+const niceDate = s => new Date(parseDate(s)).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+function addMonths(t, n) {
+  const d = new Date(t), y = d.getUTCFullYear(), m = d.getUTCMonth() + n;
+  return Date.UTC(y, m, Math.min(d.getUTCDate(), new Date(Date.UTC(y, m + 1, 0)).getUTCDate()));
+}
+// Days between two dates. Counting the start day makes 1 Jan to 10 Jan ten days instead of nine.
+function span(from, to, count) {
+  const a = parseDate(from), b = parseDate(to);
+  if (a === null || b === null) return { msg: from ? 'Choose an end date' : 'Choose a start date' };
+  if (b < a) return { msg: 'End date is before start' };
+  const end = b + (count ? DAY : 0);
+  let months = 0; while (addMonths(a, months + 1) <= end) months++;
+  const rest = Math.round((end - addMonths(a, months)) / DAY), y = Math.floor(months / 12), m = months % 12;
+  const parts = [y && plural(y, 'year'), m && plural(m, 'month'), rest && plural(rest, 'day')].filter(Boolean);
+  return { days: Math.round((end - a) / DAY), parts: months ? parts.join(', ') : '' };
+}
+const toToday = { d: true, i: true };
+function refreshToday() { const t = iso(new Date()); if (toToday.d) $('dTo').value = t; if (toToday.i) $('iTo').value = t; }
+function setCount(v) { settings.countStart = v; document.querySelectorAll('[data-count]').forEach(c => c.checked = v); saveSettings(); }
+
+let dateResult = null;
+function drawDate() {
+  const from = $('dFrom').value, to = $('dTo').value, r = span(from, to, settings.countStart);
+  dateResult = r.msg ? null : r;
+  $('saveDate').disabled = $('toInterest').disabled = !dateResult;
+  if (r.msg) { show('0 days', r.msg); return; }
+  show(plural(r.days, 'day'), r.parts);
+}
+$('saveDate').onclick = () => {
+  const from = $('dFrom').value, to = $('dTo').value;
+  addEntry({ mode: 'date', text: `${niceDate(from)} to ${niceDate(to)}`, show: plural(dateResult.days, 'day'), data: { from, to, count: settings.countStart } });
+};
+$('toInterest').onclick = () => {
+  $('iFrom').value = $('dFrom').value; $('iTo').value = $('dTo').value; toToday.i = toToday.d;
+  settings.time = 'dates'; syncForm(); setMode('interest'); $('iP').focus();
+};
+
+/* ---------- interest ---------- */
+const readNum = id => { const s = $(id).value.replace(/[,\s₹%]/g, ''); return /^(\d+\.?\d*|\.\d+)$/.test(s) ? parseFloat(s) : null; };
+// Compound interest is added for each full period; any part period left over earns simple interest.
+function interest({ p, rate, unit, days, type, freq, basis }) {
+  const yearly = (unit === 'month' ? rate * 12 : rate) / 100;
+  const years = days / (basis === '30' ? 360 : 365);
+  if (type === 'simple') return p * yearly * years;
+  const i = yearly / freq, periods = years * freq, whole = Math.floor(periods + 1e-9), part = Math.max(0, periods - whole);
+  return p * (1 + i) ** whole * (1 + i * part) - p;
+}
+let intResult = null;
+function drawInterest() {
+  const dates = settings.time === 'dates';
+  $('iDates').hidden = $('iCount').hidden = !dates; $('iDaysWrap').hidden = dates; $('iFreqWrap').hidden = settings.type !== 'compound';
+  const p = readNum('iP'), rate = readNum('iR'); let days, msg = '';
+  if (dates) { const s = span($('iFrom').value, $('iTo').value, settings.countStart); days = s.days; msg = s.msg || ''; }
+  else { days = readNum('iDays'); if (days === null) msg = 'Enter the number of days'; else if (days % 1) msg = 'Days must be a whole number'; }
+  if (rate === null) msg = 'Enter the rate'; if (p === null) msg = 'Enter the principal';
+  const hint = [];
+  if (rate !== null) hint.push(settings.unit === 'month' ? `₹${fmtNum(rate)} per 100 a month is ${fmtNum(+(rate * 12).toFixed(2))}% per year.` : `${fmtNum(rate)}% per year is ₹${fmtNum(+(rate / 12).toFixed(2))} per 100 a month.`);
+  if (days != null && !(days % 1)) hint.push(settings.basis === '30' ? `${plural(days, 'day')} ÷ 30 = ${fmtNum(+(days / 30).toFixed(2))} months.` : `${plural(days, 'day')} ÷ 365 = ${fmtNum(+(days / 365).toFixed(2))} years.`);
+  $('iHint').textContent = hint.join(' ');
+  intResult = null;
+  if (!msg) {
+    const earned = Math.round(interest({ p, rate, unit: settings.unit, days, type: settings.type, freq: +settings.freq, basis: settings.basis }) * 100) / 100;
+    if (isFinite(earned)) intResult = { p, rate, days, earned, total: p + earned }; else msg = 'That number is too large';
+  }
+  $('saveInt').disabled = !intResult;
+  if (!intResult) return show('₹0', msg);
+  show(money(intResult.total), `Interest ${money(intResult.earned)} for ${plural(days, 'day')}`);
+}
+$('saveInt').onclick = () => {
+  const r = intResult, { unit, time, type, basis, freq, countStart } = settings;
+  addEntry({
+    mode: 'interest', show: money(r.total),
+    text: `${money(r.p)} at ${unit === 'month' ? `₹${r.rate} per 100 a month` : `${r.rate}% a year`}${type === 'compound' ? ', compound' : ''}, ${plural(r.days, 'day')}. Interest ${money(r.earned)}`,
+    data: { p: r.p, rate: r.rate, days: r.days, from: $('iFrom').value, to: $('iTo').value, unit, time, type, basis, freq, countStart }
+  });
+};
+function fillInterest(d) {
+  for (const k of ['unit', 'time', 'type', 'basis', 'freq']) settings[k] = d[k];
+  setCount(d.countStart); $('iP').value = fmtNum(d.p); $('iR').value = d.rate; $('iDays').value = d.days;
+  $('iFrom').value = d.from; $('iTo').value = d.to; toToday.i = false; syncForm();
+}
+function syncForm() {
+  for (const k of ['unit', 'time', 'type', 'basis']) { const r = document.querySelector(`[name="${k}"][value="${settings[k]}"]`); if (r) r.checked = true; }
+  $('iFreq').value = settings.freq; saveSettings();
+}
+for (const f of [$('dateForm'), $('intForm')]) {
+  f.addEventListener('submit', e => e.preventDefault());
+  f.addEventListener('input', e => {
+    const t = e.target;
+    if (t.dataset.count !== undefined) setCount(t.checked);
+    if (t.type === 'radio') settings[t.name] = t.value;
+    if (t.id === 'iFreq') settings.freq = t.value;
+    if (t.id === 'dTo') toToday.d = t.value === iso(new Date());
+    if (t.id === 'iTo') toToday.i = t.value === iso(new Date());
+    saveSettings(); draw();
+  });
+}
+$('iP').addEventListener('blur', () => { const n = readNum('iP'); if (n !== null) $('iP').value = fmtNum($('iP').value.replace(/[,\s₹]/g, '')); });
+
+/* ---------- modes, menu, limit ---------- */
+function draw() { ({ calc: drawCalc, date: drawDate, interest: drawInterest })[settings.mode](); }
+function setMode(m) {
+  if (!NAMES[m]) m = 'calc';
+  settings.mode = m; saveSettings(); $('modeName').textContent = NAMES[m];
+  $('app').classList.toggle('form-mode', m !== 'calc');
+  document.querySelectorAll('[data-panel]').forEach(p => p.hidden = p.dataset.panel !== m);
+  document.querySelectorAll('[data-mode]').forEach(b => b.setAttribute('aria-current', b.dataset.mode === m));
+  draw(); $('scroll').scrollTop = $('scroll').scrollHeight;
+}
+function openMenu(o) { $('menu').hidden = !o; $('modeBtn').setAttribute('aria-expanded', o); }
+$('modeBtn').onclick = () => openMenu($('menu').hidden);
+document.addEventListener('click', e => { if (!e.target.closest('#menu, #modeBtn')) openMenu(false); });
+document.querySelectorAll('[data-mode]').forEach(b => b.onclick = () => { openMenu(false); setExpanded(false); setMode(b.dataset.mode); });
+function setExpanded(x) {
+  $('app').classList.toggle('expanded', x); $('expandBtn').textContent = x ? 'Close' : 'Expand'; $('expandBtn').setAttribute('aria-pressed', x);
+  $('scroll').scrollTop = $('scroll').scrollHeight;
+}
+$('expandBtn').onclick = () => setExpanded(!$('app').classList.contains('expanded'));
+$('clearBtn').onclick = () => removeOldest(history.length);
+$('limitBtn').onclick = () => { openMenu(false); $('limitInput').value = settings.limit; $('limitDlg').showModal(); $('limitInput').select(); };
+$('limitCancel').onclick = () => $('limitDlg').close();
+$('limitForm').addEventListener('submit', () => setLimit(parseInt($('limitInput').value, 10)));
+
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { refreshToday(); draw(); } });
+window.addEventListener('storage', e => {
+  if (e.key === HISTORY_KEY) { history = load(HISTORY_KEY, []); renderHistory(); }
+  if (e.key === SETTINGS_KEY) { settings.limit = load(SETTINGS_KEY, settings).limit; renderHistory(); }
+});
+
+refreshToday(); setCount(settings.countStart); syncForm(); setMode(settings.mode); renderHistory();
+</script>
 </body>
 </html>
