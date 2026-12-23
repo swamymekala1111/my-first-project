@@ -268,8 +268,8 @@
         <select id="iFreq"><option value="1">Every year</option><option value="2">Every 6 months</option><option value="4">Every 3 months</option><option value="12">Every month</option></select>
       </label>
       <fieldset class="seg"><legend>Count time as</legend><div>
-        <label><input type="radio" name="basis" value="30"><span>30-day months</span></label>
-        <label><input type="radio" name="basis" value="365"><span>365-day year</span></label>
+        <label><input type="radio" name="basis" value="30"><span>Months</span></label>
+        <label><input type="radio" name="basis" value="365"><span>Exact days (÷ 365)</span></label>
       </div></fieldset>
       <p class="hint" id="iHint"></p>
     </form>
@@ -428,12 +428,20 @@ function evaluate(expr) {
   const nums = [], ops = [], prec = o => (o === '+' || o === '-') ? 1 : 2;
   const apply = () => { const b = nums.pop(), a = nums.pop(), o = ops.pop(); nums.push(o === '+' ? a + b : o === '-' ? a - b : o === '*' ? a * b : a / b); };
   let wantNum = true, sign = 1;
-  for (const t of tokens) {
+  for (const [k, t] of tokens.entries()) {
     if (isOp(t)) {
       if (wantNum) { if (t === '-') sign = -sign; continue; }
       while (ops.length && prec(ops.at(-1)) >= prec(t)) apply();
       ops.push(t); wantNum = true;
-    } else { nums.push(sign * (t.endsWith('%') ? parseFloat(t) / 100 : parseFloat(t))); sign = 1; wantNum = false; }
+    } else {
+      let n = parseFloat(t);
+      if (t.endsWith('%')) {
+        n /= 100;
+        // 50+10% adds 10% of the 50; in 50*10% the percentage is just 0.1.
+        if ('+-'.includes(ops.at(-1) ?? '*') && !'*/'.includes(tokens[k + 1] ?? '+')) n *= nums.at(-1);
+      }
+      nums.push(sign * n); sign = 1; wantNum = false;
+    }
   }
   if (!nums.length) return null;
   if (wantNum && ops.length) ops.pop();
@@ -520,7 +528,7 @@ function span(from, to, count) {
   let months = 0; while (addMonths(a, months + 1) <= end) months++;
   const rest = Math.round((end - addMonths(a, months)) / DAY), y = Math.floor(months / 12), m = months % 12;
   const parts = [y && plural(y, 'year'), m && plural(m, 'month'), rest && plural(rest, 'day')].filter(Boolean);
-  return { days: Math.round((end - a) / DAY), parts: months ? parts.join(', ') : '' };
+  return { days: Math.round((end - a) / DAY), months, rest, parts: months ? parts.join(', ') : '' };
 }
 const toToday = { d: true, i: true };
 function refreshToday() { const t = iso(new Date()); if (toToday.d) $('dTo').value = t; if (toToday.i) $('iTo').value = t; }
@@ -545,10 +553,20 @@ $('toInterest').onclick = () => {
 
 /* ---------- interest ---------- */
 const readNum = id => { const s = $(id).value.replace(/[,\s₹%]/g, ''); return /^(\d+\.?\d*|\.\d+)$/.test(s) ? parseFloat(s) : null; };
+// Time in months: whole calendar months, plus leftover days out of 30. Date to same date
+// (1 Jan to 1 Jan) is always whole months, even when the start day is counted.
+function monthsFromDates(from, to, count) {
+  const exact = span(from, to, false);
+  return exact.months && !exact.rest ? exact : span(from, to, count);
+}
+// For a typed number of days, every 365 days is 12 months and the rest are out of 30.
+function monthsFromDays(days) {
+  const left = days % 365, years = Math.floor(days / 365);
+  return left >= 360 ? { months: years * 12 + 12, rest: 0 } : { months: years * 12 + Math.floor(left / 30), rest: left % 30 };
+}
 // Compound interest is added for each full period; any part period left over earns simple interest.
-function interest({ p, rate, unit, days, type, freq, basis }) {
+function interest({ p, rate, unit, years, type, freq }) {
   const yearly = (unit === 'month' ? rate * 12 : rate) / 100;
-  const years = days / (basis === '30' ? 360 : 365);
   if (type === 'simple') return p * yearly * years;
   const i = yearly / freq, periods = years * freq, whole = Math.floor(periods + 1e-9), part = Math.max(0, periods - whole);
   return p * (1 + i) ** whole * (1 + i * part) - p;
@@ -561,24 +579,31 @@ function drawInterest() {
   if (dates) { const s = span($('iFrom').value, $('iTo').value, settings.countStart); days = s.days; msg = s.msg || ''; }
   else { days = readNum('iDays'); if (days === null) msg = 'Enter the number of days'; else if (days % 1) msg = 'Days must be a whole number'; }
   if (rate === null) msg = 'Enter the rate'; if (p === null) msg = 'Enter the principal';
+  const byMonth = settings.basis === '30';
+  let years = null, period = '';
+  if (days != null && !(days % 1)) {
+    const m = !byMonth ? null : dates ? monthsFromDates($('iFrom').value, $('iTo').value, settings.countStart) : monthsFromDays(days);
+    years = m ? (m.months + m.rest / 30) / 12 : days / 365;
+    period = m ? [m.months && plural(m.months, 'month'), (m.rest || !m.months) && plural(m.rest, 'day')].filter(Boolean).join(', ') : plural(days, 'day');
+  }
   const hint = [];
   if (rate !== null) hint.push(settings.unit === 'month' ? `₹${fmtNum(rate)} per 100 a month is ${fmtNum(+(rate * 12).toFixed(2))}% per year.` : `${fmtNum(rate)}% per year is ₹${fmtNum(+(rate / 12).toFixed(2))} per 100 a month.`);
-  if (days != null && !(days % 1)) hint.push(settings.basis === '30' ? `${plural(days, 'day')} ÷ 30 = ${fmtNum(+(days / 30).toFixed(2))} months.` : `${plural(days, 'day')} ÷ 365 = ${fmtNum(+(days / 365).toFixed(2))} years.`);
+  if (years !== null) hint.push(byMonth ? `Time counted: ${period}. Leftover days are out of 30.` : `${plural(days, 'day')} ÷ 365 = ${fmtNum(+years.toFixed(2))} years.`);
   $('iHint').textContent = hint.join(' ');
   intResult = null;
   if (!msg) {
-    const earned = Math.round(interest({ p, rate, unit: settings.unit, days, type: settings.type, freq: +settings.freq, basis: settings.basis }) * 100) / 100;
-    if (isFinite(earned)) intResult = { p, rate, days, earned, total: p + earned }; else msg = 'That number is too large';
+    const earned = Math.round(interest({ p, rate, unit: settings.unit, years, type: settings.type, freq: +settings.freq }) * 100) / 100;
+    if (isFinite(earned)) intResult = { p, rate, days, period, earned, total: p + earned }; else msg = 'That number is too large';
   }
   $('saveInt').disabled = !intResult;
   if (!intResult) return show('₹0', msg);
-  show(money(intResult.total), `Interest ${money(intResult.earned)} for ${plural(days, 'day')}`);
+  show(money(intResult.total), `Interest ${money(intResult.earned)} for ${intResult.period}`);
 }
 $('saveInt').onclick = () => {
   const r = intResult, { unit, time, type, basis, freq, countStart } = settings;
   addEntry({
     mode: 'interest', show: money(r.total),
-    text: `${money(r.p)} at ${unit === 'month' ? `₹${r.rate} per 100 a month` : `${r.rate}% a year`}${type === 'compound' ? ', compound' : ''}, ${plural(r.days, 'day')}. Interest ${money(r.earned)}`,
+    text: `${money(r.p)} at ${unit === 'month' ? `₹${r.rate} per 100 a month` : `${r.rate}% a year`}${type === 'compound' ? ', compound' : ''}, ${r.period}. Interest ${money(r.earned)}`,
     data: { p: r.p, rate: r.rate, days: r.days, from: $('iFrom').value, to: $('iTo').value, unit, time, type, basis, freq, countStart }
   });
 };
