@@ -5,11 +5,11 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#a9c9c4" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0b2226" media="(prefers-color-scheme: dark)">
-<title>Calculator</title>
+<title>Smart Calculator</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon-180.png">
 <link rel="icon" href="icon-192.png">
-<meta name="apple-mobile-web-app-title" content="Calculator">
+<meta name="apple-mobile-web-app-title" content="Smart Calc">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anek+Latin:wght@400;500;600;700&display=swap">
@@ -349,7 +349,7 @@ function addEntry(entry) {
 
 /* ---------- Google account and Drive sync ---------- */
 // The Client ID is public by design. Leave it empty to run without sign-in.
-const GOOGLE_CLIENT_ID = '';
+const GOOGLE_CLIENT_ID = '642388052377-133oumm1bdtsdgv68qgrchbr1j3o7rqg.apps.googleusercontent.com';
 const SCOPE = 'https://www.googleapis.com/auth/drive.appdata'; // the app's own hidden folder, nothing else
 const FILE = 'calculator-history.json', DRIVE = 'https://www.googleapis.com/drive/v3', UPLOAD = 'https://www.googleapis.com/upload/drive/v3/files';
 const ACCOUNT_KEY = 'calc-account', TOKEN_KEY = 'calc-token', STATE_KEY = 'calc-login', DELETED_KEY = 'calc-deleted', DIRTY_KEY = 'calc-unsynced';

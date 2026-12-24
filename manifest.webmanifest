@@ -1,6 +1,6 @@
 {
-  "name": "Calculator",
-  "short_name": "Calculator",
+  "name": "Smart Calculator",
+  "short_name": "Smart Calc",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
