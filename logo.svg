@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120">
+  <rect width="120" height="120" fill="#a9d3cc"/>
+  <!-- paper roll: the history, with a rupee for interest -->
+  <path d="M38 44V15l5.5-5 5.5 5 5.5-5 5.5 5 5.500-5 5.500 5 5.500-5 5.500 5v29z" fill="#fffdf6"/>
+  <path d="M52 20h16M52 26.500h16M52 20h5c9 0 9 13 0 13h-5l12 10" fill="none" stroke="#e8573a" stroke-width="3.400" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- body -->
+  <rect x="24" y="42" width="72" height="68" rx="19" fill="#17565c"/>
+  <!-- face on the screen -->
+  <rect x="31" y="49" width="58" height="34" rx="13" fill="#eafaf5"/>
+  <circle cx="47" cy="63" r="4.600" fill="#17363a"/><circle cx="73" cy="63" r="4.600" fill="#17363a"/>
+  <circle cx="48.600" cy="61.400" r="1.500" fill="#fff"/><circle cx="74.600" cy="61.400" r="1.500" fill="#fff"/>
+  <path d="M54 68c2.500 5.500 9.500 5.500 12 0" fill="none" stroke="#17363a" stroke-width="3" stroke-linecap="round"/>
+  <ellipse cx="39.500" cy="71" rx="4" ry="2.600" fill="#ffab94"/><ellipse cx="80.500" cy="71" rx="4" ry="2.600" fill="#ffab94"/>
+  <!-- three keys: sums, dates, interest -->
+  <rect x="33" y="89" width="15" height="13" rx="5" fill="#eafaf5"/><rect x="52.500" y="89" width="15" height="13" rx="5" fill="#f6b93b"/><rect x="72" y="89" width="15" height="13" rx="5" fill="#e8573a"/>
+</svg>
