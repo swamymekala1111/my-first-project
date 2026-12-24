@@ -6,6 +6,10 @@
 <meta name="theme-color" content="#a9c9c4" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0b2226" media="(prefers-color-scheme: dark)">
 <title>Calculator</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-192.png">
+<meta name="apple-mobile-web-app-title" content="Calculator">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anek+Latin:wght@400;500;600;700&display=swap">
@@ -76,7 +80,7 @@
     -webkit-mask: linear-gradient(#000 0 0) 0 7px / 100% 100% no-repeat, conic-gradient(from 135deg at top, #0000, #000 1deg 89deg, #0000 90deg) 0 0 / 14px 7px repeat-x;
     mask: linear-gradient(#000 0 0) 0 7px / 100% 100% no-repeat, conic-gradient(from 135deg at top, #0000, #000 1deg 89deg, #0000 90deg) 0 0 / 14px 7px repeat-x;
   }
-  .app:has(.notice:not([hidden])) .tape { min-height: 0; }
+  .app:has(.notice:not([hidden]), .cloud:not([hidden])) .tape { min-height: 0; }
   .scroll { flex: 1; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; }
   .rows { list-style: none; margin: auto 0 0; padding: 4px 0 8px; }
   .rows .day { padding: 8px 16px 2px; font-size: 14px; color: var(--ink-soft); }
@@ -99,6 +103,11 @@
   .notice p { margin: 0; font-weight: 600; }
   .notice div { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
   .notice button { border: 0; border-radius: 8px; min-height: 40px; padding: 0 12px; font-weight: 600; background: #fff; color: #3b2a03; }
+
+  .cloud { margin: 0 26px; padding: 6px 6px 6px 14px; background: var(--slot); color: #fff; font-size: 15px; display: flex; align-items: center; gap: 6px; }
+  .cloud span { flex: 1; }
+  .cloud button { border: 0; border-radius: 8px; min-height: 40px; padding: 0 12px; font-weight: 600; background: var(--op); color: var(--op-ink); }
+  .cloud button.plain { background: none; color: #fff; }
 
   /* Machine */
   .machine {
@@ -204,12 +213,14 @@
       <button data-mode="interest">Interest<small>Amount from principal, rate and days</small></button>
       <hr>
       <button id="limitBtn">History limit<small id="limitInfo"></small></button>
+      <button id="accountBtn" hidden><span id="accountName">Sign in with Google</span><small id="accountInfo"></small></button>
     </nav>
   </header>
 
   <section class="tape" aria-label="History">
     <div class="scroll" id="scroll"></div>
   </section>
+  <div class="cloud" id="cloud" role="status" hidden><span></span><button></button><button class="plain">Later</button></div>
   <div class="notice" id="notice" role="status" hidden></div>
 
   <main class="machine">
@@ -305,8 +316,9 @@ const NAMES = { calc: 'Calculator', date: 'Date', interest: 'Interest' };
 
 /* ---------- storage ---------- */
 function load(key, fallback) { try { return JSON.parse(localStorage.getItem(key)) ?? fallback; } catch { return fallback; } }
-let history = load(HISTORY_KEY, []);
-if (!Array.isArray(history)) history = [];
+const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
+function loadHistory() { const h = load(HISTORY_KEY, []); return Array.isArray(h) ? h.map(e => e.id ? e : { ...e, id: newId() }) : []; }
+let history = loadHistory();
 const settings = Object.assign(
   { limit: 1000, mode: 'calc', countStart: true, unit: 'month', time: 'dates', type: 'simple', basis: '30', freq: '1' },
   load(SETTINGS_KEY, {}));
@@ -316,15 +328,155 @@ function store(list) {
   try { localStorage.setItem(HISTORY_KEY, JSON.stringify(list)); storageFull = false; return true; }
   catch { storageFull = true; return false; }
 }
-function saveSettings() { try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); } catch {} }
+// Settings that follow the person between devices. The most recently changed set wins.
+const SHARED = ['limit', 'countStart', 'unit', 'time', 'type', 'basis', 'freq'];
+const sharedText = () => JSON.stringify(SHARED.map(k => settings[k]));
+let lastShared = sharedText();
+function saveSettings() {
+  if (sharedText() !== lastShared) { lastShared = sharedText(); settings.updated = Date.now(); changed(); }
+  writeSettings();
+}
+function writeSettings() { try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); } catch {} }
 
 function addEntry(entry) {
   if (history.length >= settings.limit) { renderNotice(); return false; }
-  const next = [...history, { ...entry, t: Date.now() }];
+  const next = [...history, { ...entry, id: newId(), t: Date.now() }];
   if (!store(next)) { renderNotice(); return false; }
-  history = next;
+  history = next; changed();
   renderHistory(true);
   return true;
+}
+
+/* ---------- Google account and Drive sync ---------- */
+// The Client ID is public by design. Leave it empty to run without sign-in.
+const GOOGLE_CLIENT_ID = '';
+const SCOPE = 'https://www.googleapis.com/auth/drive.appdata'; // the app's own hidden folder, nothing else
+const FILE = 'calculator-history.json', DRIVE = 'https://www.googleapis.com/drive/v3', UPLOAD = 'https://www.googleapis.com/upload/drive/v3/files';
+const ACCOUNT_KEY = 'calc-account', TOKEN_KEY = 'calc-token', STATE_KEY = 'calc-login', DELETED_KEY = 'calc-deleted', DIRTY_KEY = 'calc-unsynced';
+const put = (k, v) => { try { v === null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)); } catch {} };
+const cloudOn = () => !!GOOGLE_CLIENT_ID && location.protocol.startsWith('http');
+let account = load(ACCOUNT_KEY, null), token = load(TOKEN_KEY, null);
+let syncState = 'idle', syncMsg = '', syncing = null, syncAgain = false, syncTimer, session = 0, edits = 0, lastMd5 = null, laterTapped = false;
+const tokenOk = () => !!token && token.until > Date.now();
+
+function changed() { edits++; put(DIRTY_KEY, true); if (cloudOn() && (account || tokenOk())) { clearTimeout(syncTimer); syncTimer = setTimeout(sync, 1200); } }
+function markDeleted(list) { const d = load(DELETED_KEY, {}); list.forEach(e => d[e.id] = 1); put(DELETED_KEY, d); }
+
+function signIn() {
+  const state = newId() + newId(); put(STATE_KEY, state);
+  const q = new URLSearchParams({
+    client_id: GOOGLE_CLIENT_ID, redirect_uri: location.origin + location.pathname.replace(/index\.html$/, ''),
+    response_type: 'token', scope: SCOPE, state
+  });
+  if (account) q.set('login_hint', account.email); else q.set('prompt', 'select_account');
+  location.assign('https://accounts.google.com/o/oauth2/v2/auth?' + q);
+}
+// Google sends the person back with the result after the # in the address.
+function finishSignIn() {
+  if (!/[#&](access_token|error)=/.test(location.hash)) return;
+  const q = new URLSearchParams(location.hash.slice(1)), expected = load(STATE_KEY, null);
+  window.history.replaceState(null, '', location.pathname + location.search); put(STATE_KEY, null);
+  if (!expected || q.get('state') !== expected) return;
+  if (!q.get('access_token')) { toast('Sign-in was cancelled'); return; }
+  token = { value: q.get('access_token'), until: Date.now() + (+q.get('expires_in') - 60) * 1000 }; put(TOKEN_KEY, token);
+}
+async function signOut() {
+  if (load(DIRTY_KEY, false) && tokenOk()) await sync();
+  const lost = load(DIRTY_KEY, false);
+  if (!confirm(lost ? 'Some results are not in your Drive yet and will be lost. Sign out anyway?' : 'Your history stays in your Google Drive and is removed from this device. Sign out?')) return;
+  session++; clearTimeout(syncTimer);
+  [HISTORY_KEY, DELETED_KEY, DIRTY_KEY, TOKEN_KEY, ACCOUNT_KEY].forEach(k => put(k, null));
+  history = []; account = token = lastMd5 = null; syncState = 'idle'; shown = PAGE; renderHistory(); renderCloud();
+}
+
+async function api(url, opts = {}) {
+  const mine = session;
+  const res = await fetch(url, { ...opts, headers: { ...opts.headers, Authorization: 'Bearer ' + token.value } });
+  const text = await res.text();
+  if (mine !== session) throw { stop: true };
+  if (res.status === 401) throw { expired: true };
+  if (!res.ok) throw { msg: /accessNotConfigured|SERVICE_DISABLED/.test(text) ? 'Google Drive API is not turned on for this app' : /insufficient/i.test(text) ? 'Drive permission was not given' : 'Google Drive is not responding' };
+  return text;
+}
+const byTime = (a, b) => (a.t || 0) - (b.t || 0) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+function payload() {
+  const deleted = Object.keys(load(DELETED_KEY, {})).sort(), shared = {};
+  SHARED.forEach(k => shared[k] = settings[k]);
+  return JSON.stringify({ v: 1, updated: settings.updated || 0, settings: shared, deleted, entries: [...history].sort(byTime) });
+}
+// Keeps every result from both sides, except those deleted on either.
+function mergeIn(remote) {
+  if (!remote || !Array.isArray(remote.entries) || !Array.isArray(remote.deleted)) throw { msg: 'The history file in Drive could not be read' };
+  const gone = load(DELETED_KEY, {}); remote.deleted.forEach(id => gone[id] = 1);
+  const all = new Map(); [...remote.entries, ...history].forEach(e => { if (!gone[e.id]) all.set(e.id, e); });
+  history = [...all.values()].sort(byTime); store(history); put(DELETED_KEY, gone);
+  if ((remote.updated || 0) > (settings.updated || 0)) {
+    SHARED.forEach(k => { if (remote.settings[k] !== undefined) settings[k] = remote.settings[k]; });
+    settings.updated = remote.updated; lastShared = sharedText(); writeSettings();
+    setCount(settings.countStart); syncForm(); draw();
+  }
+}
+async function syncOnce() {
+  if (!lastMd5) {
+    const { user } = JSON.parse(await api(DRIVE + '/about?fields=user(permissionId,emailAddress)'));
+    if (account && account.id !== user.permissionId) { token = null; put(TOKEN_KEY, null); throw { msg: `This phone is signed in as ${account.email}. Sign out first to change account` }; }
+    account = { id: user.permissionId, email: user.emailAddress }; put(ACCOUNT_KEY, account);
+  }
+  const { files } = JSON.parse(await api(`${DRIVE}/files?spaces=appDataFolder&orderBy=createdTime&fields=files(id,md5Checksum)&q=${encodeURIComponent(`name='${FILE}' and trashed=false`)}`));
+  const sums = files.map(f => f.md5Checksum).join(); let same = false;
+  if (!files.length || sums !== lastMd5) {
+    const before = history.length + '|' + (history[history.length - 1] || {}).id, texts = [];
+    for (const f of files) texts.push(await api(`${DRIVE}/files/${f.id}?alt=media`));
+    for (const t of texts) { let data = null; try { data = JSON.parse(t); } catch {} mergeIn(data); }
+    if (before !== history.length + '|' + (history[history.length - 1] || {}).id || history.length) renderHistory();
+    same = texts.length > 0 && texts.every(t => t === payload());
+  } else same = !load(DIRTY_KEY, false);
+  const at = edits;
+  if (!same) {
+    const body = payload(), json = { 'Content-Type': 'application/json' };
+    if (!files.length) {
+      const b = 'calc' + newId();
+      const made = JSON.parse(await api(UPLOAD + '?uploadType=multipart&fields=id,md5Checksum', { method: 'POST', headers: { 'Content-Type': 'multipart/related; boundary=' + b },
+        body: `--${b}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify({ name: FILE, parents: ['appDataFolder'] })}\r\n--${b}\r\nContent-Type: application/json\r\n\r\n${body}\r\n--${b}--` }));
+      lastMd5 = made.md5Checksum;
+    } else {
+      const now = [];
+      for (const f of files) now.push(JSON.parse(await api(`${UPLOAD}/${f.id}?uploadType=media&fields=id,md5Checksum`, { method: 'PATCH', headers: json, body })).md5Checksum);
+      lastMd5 = now.join();
+    }
+  } else lastMd5 = sums;
+  if (at === edits) put(DIRTY_KEY, null);
+}
+function sync() {
+  if (!cloudOn() || (!account && !tokenOk())) return;
+  if (!tokenOk()) { syncState = 'expired'; renderCloud(); return; }
+  if (syncing) { syncAgain = true; return syncing; }
+  syncState = 'busy'; renderCloud();
+  const mine = session;
+  syncing = (async () => {
+    try { do { syncAgain = false; await syncOnce(); } while (syncAgain); syncState = 'ok'; laterTapped = false; }
+    catch (e) {
+      if (e.stop) return;
+      if (e.expired) { token = null; put(TOKEN_KEY, null); syncState = 'expired'; }
+      else if (e.msg) { syncState = 'error'; syncMsg = e.msg; }
+      else syncState = 'offline';
+    } finally { syncing = null; if (mine === session) renderCloud(); }
+  })();
+  return syncing;
+}
+function renderCloud() {
+  if (!cloudOn()) return;
+  const info = { busy: 'Saving to your Drive…', ok: 'Saved to your Drive', expired: 'Tap to reconnect to your Drive', offline: 'No internet. Will save to your Drive later', error: syncMsg }[syncState];
+  $('accountBtn').hidden = false;
+  $('accountName').textContent = account ? 'Sign out' : 'Sign in with Google';
+  $('accountInfo').textContent = account ? `${account.email}. ${syncState === 'expired' ? 'Not connected right now' : info || ''}` : 'Keep your history on every phone';
+  const bar = $('cloud'), [text, btn] = bar.children;
+  const need = !account && !tokenOk() ? ['Keep your history on every phone', 'Sign in', signIn]
+    : syncState === 'expired' ? ['Not syncing with your Drive', 'Reconnect', signIn]
+    : syncState === 'error' ? [syncMsg, 'Try again', () => tokenOk() ? sync() : signIn()] : null;
+  bar.hidden = !need || (laterTapped && syncState !== 'error');
+  if (need) { text.textContent = need[0]; btn.textContent = need[1]; btn.onclick = need[2]; }
+  $('scroll').scrollTop = $('scroll').scrollHeight;
 }
 
 /* ---------- number formatting ---------- */
@@ -413,8 +565,10 @@ function toast(text, undo) {
 function removeOldest(k) {
   if (!k) return;
   const removed = history.slice(0, k);
-  history = history.slice(k); store(history); warnHidden = false; shown = PAGE; renderHistory();
-  toast(`${plural(k, 'result')} deleted`, () => { history = [...removed, ...history]; store(history); renderHistory(); });
+  history = history.slice(k); store(history); markDeleted(removed); changed(); warnHidden = false; shown = PAGE; renderHistory();
+  toast(`${plural(k, 'result')} deleted`, () => {
+    history = [...removed.map(e => ({ ...e, id: newId() })), ...history]; store(history); changed(); renderHistory();
+  });
 }
 function reuse(e) {
   setExpanded(false);
@@ -685,13 +839,19 @@ $('limitBtn').onclick = () => { openMenu(false); $('limitInput').value = setting
 $('limitCancel').onclick = () => $('limitDlg').close();
 $('limitForm').addEventListener('submit', () => setLimit(parseInt($('limitInput').value, 10)));
 
-document.addEventListener('visibilitychange', () => { if (!document.hidden) { refreshToday(); draw(); } });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { refreshToday(); draw(); sync(); } });
+window.addEventListener('online', () => sync());
+$('accountBtn').onclick = () => { openMenu(false); account ? signOut() : signIn(); };
+$('cloud').lastElementChild.onclick = () => { laterTapped = true; renderCloud(); };
 window.addEventListener('storage', e => {
-  if (e.key === HISTORY_KEY) { history = load(HISTORY_KEY, []); renderHistory(); }
+  if (e.key === HISTORY_KEY) { history = loadHistory(); renderHistory(); }
+  if (e.key === ACCOUNT_KEY) location.reload();
   if (e.key === SETTINGS_KEY) { settings.limit = load(SETTINGS_KEY, settings).limit; renderHistory(); }
 });
 
 refreshToday(); setCount(settings.countStart); syncForm(); setMode(settings.mode); renderHistory();
+finishSignIn(); renderCloud(); sync();
+if (location.protocol === 'https:' && 'serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 </script>
 </body>
 </html>
