@@ -176,6 +176,12 @@
   dialog { border: 0; border-radius: 18px; padding: 20px; width: min(360px, calc(100% - 32px)); background: var(--body); color: var(--body-ink); }
   dialog::backdrop { background: rgb(4 25 28 / .6); }
   dialog h2 { margin: 0 0 6px; font-size: 21px; } dialog p { margin: 0 0 14px; }
+  #welcome { text-align: center; padding: 28px 24px 18px; }
+  #welcome img { border-radius: 16px; } #welcome h2 { font-size: 26px; margin-top: 10px; } #welcome p { margin-bottom: 22px; }
+  #welcome button { width: 100%; min-height: 50px; border: 0; border-radius: 13px; font-weight: 600; font-size: 17px; }
+  #welcome .google { background: #fff; color: #1f1f1f; display: flex; align-items: center; justify-content: center; gap: 12px; }
+  #welcome .skip { background: none; margin: 6px 0; }
+  #welcome a { color: var(--body-soft); font-size: 14px; display: inline-block; padding: 8px; }
   .toast {
     position: fixed; left: 50%; bottom: calc(24px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 20;
     display: flex; align-items: center; gap: 12px; background: var(--slot); color: #fff; border-radius: 12px; padding: 8px 8px 8px 16px;
@@ -296,6 +302,17 @@
   </main>
 </div>
 
+<dialog id="welcome" aria-labelledby="welcomeTitle">
+  <img src="icon-180.png" width="72" height="72" alt="">
+  <h2 id="welcomeTitle">Smart Calculator</h2>
+  <p>Sums, dates and interest, with your history saved on every phone you use.</p>
+  <button class="google" id="googleBtn">
+    <svg width="20" height="20" viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>
+    Continue with Google
+  </button>
+  <button class="skip" id="skipBtn">Use without an account</button>
+  <a href="privacy.html">Privacy</a>
+</dialog>
 <dialog id="limitDlg" aria-labelledby="limitTitle">
   <form method="dialog" id="limitForm">
     <h2 id="limitTitle">History limit</h2>
@@ -675,7 +692,7 @@ document.addEventListener('click', e => { const b = e.target.closest('.bar butto
 $('keys').addEventListener('click', e => { const b = e.target.closest('button'); if (b) b.dataset.a ? action(b.dataset.a) : press(b.dataset.v); });
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape' && !$('menu').hidden) { openMenu(false); $('modeBtn').focus(); return; }
-  if (settings.mode !== 'calc' || $('limitDlg').open || !$('menu').hidden || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (settings.mode !== 'calc' || $('limitDlg').open || $('welcome').open || !$('menu').hidden || e.ctrlKey || e.metaKey || e.altKey) return;
   if (e.key === 'Enter' && e.target.closest('button')) return;
   const map = { Enter: 'equals', '=': 'equals', Backspace: 'back', Escape: 'clear' };
   let sel;
@@ -851,6 +868,10 @@ window.addEventListener('storage', e => {
 
 refreshToday(); setCount(settings.countStart); syncForm(); setMode(settings.mode); renderHistory();
 finishSignIn(); renderCloud(); sync();
+$('googleBtn').onclick = signIn;
+$('skipBtn').onclick = () => $('welcome').close();
+$('welcome').addEventListener('close', () => { put('calc-welcomed', true); laterTapped = true; renderCloud(); });
+if (cloudOn() && !account && !tokenOk() && !load('calc-welcomed', false)) $('welcome').showModal();
 if (location.protocol === 'https:' && 'serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 </script>
 </body>
