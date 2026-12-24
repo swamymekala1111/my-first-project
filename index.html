@@ -181,6 +181,7 @@
   #welcome button { width: 100%; min-height: 50px; border: 0; border-radius: 13px; font-weight: 600; font-size: 17px; }
   #welcome .google { background: #fff; color: #1f1f1f; display: flex; align-items: center; justify-content: center; gap: 12px; }
   #welcome .skip { background: none; margin: 6px 0; }
+  #welcome .safe { margin: 14px 0 4px; font-size: 15px; font-weight: 400; color: var(--body-soft); overflow-wrap: anywhere; } #welcome .safe strong { display: block; color: var(--body-ink); }
   #welcome a { color: var(--body-soft); font-size: 14px; display: inline-block; padding: 8px; }
   .toast {
     position: fixed; left: 50%; bottom: calc(24px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 20;
@@ -310,6 +311,7 @@
     <svg width="20" height="20" viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>
     Continue with Google
   </button>
+  <p class="safe"><strong>We can't see your emails, photos or files.</strong> Your history goes to a private folder in your own Drive. Google will call this app <b id="hostName">by its web address</b>.</p>
   <button class="skip" id="skipBtn">Use without an account</button>
   <a href="privacy.html">Privacy</a>
 </dialog>
@@ -869,6 +871,7 @@ window.addEventListener('storage', e => {
 refreshToday(); setCount(settings.countStart); syncForm(); setMode(settings.mode); renderHistory();
 finishSignIn(); renderCloud(); sync();
 $('googleBtn').onclick = signIn;
+$('hostName').textContent = location.host;
 $('skipBtn').onclick = () => $('welcome').close();
 $('welcome').addEventListener('close', () => { put('calc-welcomed', true); laterTapped = true; renderCloud(); });
 if (cloudOn() && !account && !tokenOk() && !load('calc-welcomed', false)) $('welcome').showModal();
