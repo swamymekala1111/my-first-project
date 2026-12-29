@@ -369,6 +369,8 @@ function addEntry(entry) {
 /* ---------- Google account and Drive sync ---------- */
 // The Client ID is public by design. Leave it empty to run without sign-in.
 const GOOGLE_CLIENT_ID = '642388052377-133oumm1bdtsdgv68qgrchbr1j3o7rqg.apps.googleusercontent.com';
+// Renews access so people sign in once (helper/worker.js). Empty: Google asks again after an hour.
+const HELPER_URL = '';
 const SCOPE = 'https://www.googleapis.com/auth/drive.appdata'; // the app's own hidden folder, nothing else
 const FILE = 'calculator-history.json', DRIVE = 'https://www.googleapis.com/drive/v3', UPLOAD = 'https://www.googleapis.com/upload/drive/v3/files';
 const ACCOUNT_KEY = 'calc-account', TOKEN_KEY = 'calc-token', STATE_KEY = 'calc-login', DELETED_KEY = 'calc-deleted', DIRTY_KEY = 'calc-unsynced';
@@ -379,39 +381,60 @@ let syncState = 'idle', syncMsg = '', syncing = null, syncAgain = false, syncTim
 const OFFER_AFTER = 5, OFFER_KEY = 'calc-backup-offer';
 const offerNow = () => history.length >= load(OFFER_KEY, OFFER_AFTER);
 const snoozeOffer = () => { put(OFFER_KEY, history.length + 25); renderCloud(); };
-const BACKUP_KEY = 'calc-last-backup', ASK_AFTER = 24 * 3600 * 1000;
+const BACKUP_KEY = 'calc-last-backup', RENEW_KEY = 'calc-renew', ASK_AFTER = 24 * 3600 * 1000;
 if (account && !load(BACKUP_KEY, 0)) put(BACKUP_KEY, Date.now());
 // Google's access lasts an hour. Asking every time would nag, so ask only when results have waited a day.
 const backupOverdue = () => load(DIRTY_KEY, false) && Date.now() - load(BACKUP_KEY, 0) > ASK_AFTER;
+const canRenew = () => !!HELPER_URL && !!load(RENEW_KEY, null);
 const tokenOk = () => !!token && token.until > Date.now();
 
 function changed() { edits++; put(DIRTY_KEY, true); if (cloudOn() && (account || tokenOk())) { clearTimeout(syncTimer); syncTimer = setTimeout(sync, 1200); } else renderCloud(); }
 function markDeleted(list) { const d = load(DELETED_KEY, {}); list.forEach(e => d[e.id] = 1); put(DELETED_KEY, d); }
 
-function signIn() {
-  const state = newId() + newId(); put(STATE_KEY, state);
-  const q = new URLSearchParams({
-    client_id: GOOGLE_CLIENT_ID, redirect_uri: location.origin + location.pathname.replace(/index\.html$/, ''),
-    response_type: 'token', scope: SCOPE, state
-  });
-  if (account) q.set('login_hint', account.email); else q.set('prompt', 'select_account');
+const REDIRECT = () => location.origin + location.pathname.replace(/index\.html$/, '');
+const b64url = bytes => btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=/g, '');
+async function signIn() {
+  const state = newId() + newId(), q = new URLSearchParams({ client_id: GOOGLE_CLIENT_ID, redirect_uri: REDIRECT(), scope: SCOPE, state });
+  let verifier = null;
+  if (HELPER_URL) {
+    verifier = b64url(crypto.getRandomValues(new Uint8Array(48)));
+    q.set('response_type', 'code'); q.set('access_type', 'offline'); q.set('code_challenge_method', 'S256');
+    q.set('code_challenge', b64url(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier)))));
+    q.set('prompt', account ? 'consent' : 'consent select_account');
+  } else { q.set('response_type', 'token'); if (!account) q.set('prompt', 'select_account'); }
+  if (account) q.set('login_hint', account.email);
+  put(STATE_KEY, { state, verifier });
   location.assign('https://accounts.google.com/o/oauth2/v2/auth?' + q);
 }
-// Google sends the person back with the result after the # in the address.
-function finishSignIn() {
-  if (!/[#&](access_token|error)=/.test(location.hash)) return;
-  const q = new URLSearchParams(location.hash.slice(1)), expected = load(STATE_KEY, null);
-  window.history.replaceState(null, '', location.pathname + location.search); put(STATE_KEY, null);
-  if (!expected || q.get('state') !== expected) return;
-  if (!q.get('access_token')) { toast('Sign-in was cancelled'); return; }
-  token = { value: q.get('access_token'), until: Date.now() + (+q.get('expires_in') - 60) * 1000 }; put(TOKEN_KEY, token);
+const setToken = (value, seconds) => { token = { value, until: Date.now() + (seconds - 60) * 1000 }; put(TOKEN_KEY, token); };
+// Google sends the person back with the result in the address.
+async function finishSignIn() {
+  const q = new URLSearchParams(location.hash.slice(1) || location.search);
+  if (!q.has('state') || !(q.has('access_token') || q.has('code') || q.has('error'))) return;
+  const expected = load(STATE_KEY, null);
+  window.history.replaceState(null, '', location.pathname); put(STATE_KEY, null);
+  if (!expected || q.get('state') !== expected.state) return;
+  if (q.has('error')) { toast('Sign-in was cancelled'); return; }
+  if (q.has('access_token')) return setToken(q.get('access_token'), +q.get('expires_in'));
+  try { await askHelper('/start', { code: q.get('code'), verifier: expected.verifier }); }
+  catch (e) { if (!e.stop) toast('Could not turn on backup. Try again'); }
+}
+async function askHelper(path, body) {
+  const mine = session;
+  const res = await fetch(HELPER_URL + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const data = await res.json().catch(() => ({}));
+  if (mine !== session) throw { stop: true };
+  if (res.status === 401) { put(RENEW_KEY, null); throw { expired: true }; }
+  if (!res.ok || !data.access) throw { wait: true };
+  if (data.key) put(RENEW_KEY, data.key);
+  setToken(data.access, data.expires);
 }
 async function signOut() {
   if (load(DIRTY_KEY, false) && tokenOk()) await sync();
   const lost = load(DIRTY_KEY, false);
   if (!confirm(lost ? 'Some results are not backed up yet and will be lost. Sign out anyway?' : 'Your backup stays in your Google Drive. Your history is removed from this phone until you sign in again. Sign out?')) return;
   session++; clearTimeout(syncTimer);
-  [HISTORY_KEY, DELETED_KEY, DIRTY_KEY, TOKEN_KEY, ACCOUNT_KEY, BACKUP_KEY].forEach(k => put(k, null));
+  [HISTORY_KEY, DELETED_KEY, DIRTY_KEY, TOKEN_KEY, ACCOUNT_KEY, BACKUP_KEY, RENEW_KEY].forEach(k => put(k, null));
   history = []; account = token = lastMd5 = null; syncState = 'idle'; shown = PAGE; renderHistory(); renderCloud();
 }
 
@@ -443,9 +466,10 @@ function mergeIn(remote) {
   }
 }
 async function syncOnce() {
+  if (!tokenOk()) await askHelper('/renew', { key: load(RENEW_KEY, null) });
   if (!lastMd5) {
     const { user } = JSON.parse(await api(DRIVE + '/about?fields=user(permissionId,emailAddress)'));
-    if (account && account.id !== user.permissionId) { token = null; put(TOKEN_KEY, null); throw { msg: `This phone is signed in as ${account.email}. Sign out first to change account` }; }
+    if (account && account.id !== user.permissionId) { token = null; put(TOKEN_KEY, null); put(RENEW_KEY, null); throw { msg: `This phone is signed in as ${account.email}. Sign out first to change account` }; }
     account = { id: user.permissionId, email: user.emailAddress }; put(ACCOUNT_KEY, account);
   }
   const { files } = JSON.parse(await api(`${DRIVE}/files?spaces=appDataFolder&orderBy=createdTime&fields=files(id,md5Checksum)&q=${encodeURIComponent(`name='${FILE}' and trashed=false`)}`));
@@ -475,30 +499,38 @@ async function syncOnce() {
 }
 function sync() {
   if (!cloudOn() || (!account && !tokenOk())) return;
-  if (!tokenOk()) { syncState = 'expired'; renderCloud(); return; }
+  if (!tokenOk() && !canRenew()) { syncState = 'expired'; renderCloud(); return; }
   if (syncing) { syncAgain = true; return syncing; }
   syncState = 'busy'; renderCloud();
   const mine = session, first = !account;
   syncing = (async () => {
-    try { do { syncAgain = false; await syncOnce(); } while (syncAgain); syncState = 'ok'; laterTapped = false; put(BACKUP_KEY, Date.now()); if (first) toast('Your history is backed up'); }
+    let renewed = false;
+    const once = () => syncOnce().catch(e => { // access ended early: renew once and try again
+      if (!e.expired || renewed || !canRenew()) throw e;
+      renewed = true; token = null; return syncOnce();
+    });
+    try { do { syncAgain = false; await once(); } while (syncAgain); syncState = 'ok'; laterTapped = false; put(BACKUP_KEY, Date.now()); if (first) toast('Your history is backed up'); }
     catch (e) {
       if (e.stop) return;
       if (e.expired) { token = null; put(TOKEN_KEY, null); syncState = 'expired'; }
+      else if (e.wait) syncState = 'wait';
       else if (e.msg) { syncState = 'error'; syncMsg = e.msg; }
       else syncState = 'offline';
     } finally { syncing = null; if (mine === session) renderCloud(); }
   })();
   return syncing;
 }
-const backupState = () => ({ busy: 'Backing up…', ok: 'Backed up', expired: load(DIRTY_KEY, false) ? 'New results to back up' : `Last backed up ${dayName(load(BACKUP_KEY, 0))}`, offline: 'No internet. Will back up later', error: syncMsg })[syncState] || '';
+const backupState = () => ({ busy: 'Backing up…', ok: 'Backed up', expired: load(DIRTY_KEY, false) ? 'New results to back up' : `Last backed up ${dayName(load(BACKUP_KEY, 0))}`, offline: 'No internet. Will back up later', wait: 'Will back up later', error: syncMsg })[syncState] || '';
 function renderCloud() {
   if (!cloudOn()) return;
   $('accountBtn').hidden = false;
   $('accountInfo').textContent = account ? backupState() || account.email : 'Your history, on all your phones';
   const bar = $('cloud'), [text, btn] = bar.children, out = !account && !tokenOk();
   const need = out ? offerNow() && ['Keep your history safe', 'Back up', openBackup]
+    : syncState === 'expired' && HELPER_URL ? ['Back up by itself from now on', 'Turn on', signIn]
+    : syncState === 'wait' ? backupOverdue() && ['Not backed up since yesterday', 'Try again', sync]
     : syncState === 'expired' ? backupOverdue() && ['New results to back up', 'Back up', signIn]
-    : syncState === 'error' ? [syncMsg, 'Try again', () => tokenOk() ? sync() : signIn()] : null;
+    : syncState === 'error' ? [syncMsg, 'Try again', () => tokenOk() || canRenew() ? sync() : signIn()] : null;
   bar.hidden = !need || (!out && laterTapped && syncState !== 'error');
   if (need) { text.textContent = need[0]; btn.textContent = need[1]; btn.onclick = need[2]; }
   $('scroll').scrollTop = $('scroll').scrollHeight;
@@ -900,7 +932,7 @@ window.addEventListener('storage', e => {
 });
 
 refreshToday(); setCount(settings.countStart); syncForm(); setMode(settings.mode); renderHistory();
-finishSignIn(); renderCloud(); sync();
+renderCloud(); finishSignIn().then(() => { renderCloud(); sync(); });
 $('googleBtn').onclick = signIn;
 $('doneBtn').onclick = () => { $('backup').close(); if (syncState === 'expired') signIn(); };
 $('notNowBtn').onclick = () => { $('backup').close(); snoozeOffer(); };
