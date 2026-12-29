@@ -453,7 +453,7 @@ async function askHelper(path, body) {
   setToken(data.access, data.expires);
 }
 async function signOut() {
-  if (load(DIRTY_KEY, false) && tokenOk()) await sync();
+  if (load(DIRTY_KEY, false) && (tokenOk() || canRenew())) await sync();
   const lost = load(DIRTY_KEY, false);
   if (!confirm(lost ? 'Some results are not backed up yet and will be lost. Sign out anyway?' : 'Your backup stays in your Google Drive. Your history is removed from this phone until you sign in again. Sign out?')) return;
   session++; clearTimeout(syncTimer);
@@ -554,7 +554,8 @@ function renderCloud() {
   $('accountBtn').hidden = false;
   $('accountInfo').textContent = account ? backupState() || account.email : 'Your history, on all your phones';
   const bar = $('cloud'), [text, btn] = bar.children, out = !account && !tokenOk();
-  const need = out ? offerNow() && ['Keep your history safe', 'Back up', openBackup]
+  // The backup offer waits while a form or a history notice needs the space.
+  const need = out ? offerNow() && settings.mode === 'calc' && $('notice').hidden && ['Keep your history safe', 'Back up', openBackup]
     : syncState === 'expired' && HELPER_URL ? ['Back up by itself from now on', 'Turn on', signIn]
     : syncState === 'wait' ? backupOverdue() && ['Not backed up since yesterday', 'Try again', sync]
     : syncState === 'expired' ? backupOverdue() && ['New results to back up', 'Back up', signIn]
@@ -636,6 +637,7 @@ function renderNotice() {
   const n = $('notice'), used = history.length, lim = settings.limit;
   const full = used >= lim || storageFull, warn = !full && used >= lim * .9 && !warnHidden;
   n.hidden = !full && !warn; n.classList.toggle('full', full); n.textContent = '';
+  renderCloud();
   if (n.hidden) return;
   const p = document.createElement('p'), row = document.createElement('div');
   p.textContent = storageFull ? 'This browser has no space left. New results are not being saved.'
@@ -996,7 +998,7 @@ function setMode(m) {
   $('app').classList.toggle('form-mode', m !== 'calc');
   document.querySelectorAll('[data-panel]').forEach(p => p.hidden = p.dataset.panel !== m);
   document.querySelectorAll('[data-mode]').forEach(b => b.setAttribute('aria-current', b.dataset.mode === m));
-  draw(); toEnd(true);
+  draw(); renderCloud(); toEnd(true);
 }
 function openMenu(o) { $('menu').hidden = !o; $('modeBtn').setAttribute('aria-expanded', o); }
 $('modeBtn').onclick = () => openMenu($('menu').hidden);
