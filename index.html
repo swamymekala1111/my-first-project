@@ -71,6 +71,7 @@
   .menu button { width: 100%; display: block; text-align: left; padding: 10px 12px; font-size: 17px; }
   .menu small { display: block; font-size: 14px; font-weight: 400; color: var(--ink-soft); }
   .menu button[aria-current="true"] { background: var(--rule); }
+  .menu #clearBtn { color: #b3341d; } .menu button:disabled { opacity: .5; cursor: default; }
   .menu hr { border: 0; border-top: 1px solid var(--rule); margin: 6px 12px; }
 
   /* Paper roll */
@@ -93,6 +94,19 @@
   @media (hover: hover) { .entry:hover { background: var(--rule); } }
   .entry:active { background: var(--rule); }
   .entry:focus-visible { outline-offset: -3px; }
+  .row { position: relative; overflow: hidden; touch-action: pan-y; }
+  .row .entry { position: relative; z-index: 1; background: var(--paper); transition: transform .18s ease-out; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+  .row.drag .entry { transition: none; }
+  .row.open .entry { transform: translateX(-88px); }
+  .del { position: absolute; inset: 0 0 0 auto; width: 88px; border: 0; background: #c93f26; color: #fff; font-weight: 600; }
+  .del i { display: none; font-style: normal; }
+  .rows .tip { text-align: center; }
+  @media (hover: hover) and (pointer: fine) {
+    .del { z-index: 2; width: 34px; opacity: 0; background: none; color: #b3341d; font-size: 18px; }
+    .del span { display: none; } .del i { display: inline; }
+    .row:hover .del, .del:focus-visible { opacity: 1; }
+    .row:hover .entry, .row:focus-within .entry { background: var(--rule); padding-right: 38px; }
+  }
   .older { display: block; margin: 6px auto; border: 0; background: none; color: var(--ink); text-decoration: underline; min-height: 40px; }
   .empty { margin: auto; padding: 16px 28px; text-align: center; color: var(--ink-soft); }
   .print { animation: print .26s cubic-bezier(.2,.8,.3,1); }
@@ -182,8 +196,9 @@
   #backup .google { background: #fff; color: #1f1f1f; display: flex; align-items: center; justify-content: center; gap: 12px; }
   #backup .skip { background: none; margin: 6px 0; }
   #backup a { color: var(--body-soft); font-size: 14px; display: inline-block; padding: 8px; }
+  #confirmDlg button { width: 100%; } #confirmDlg .danger { border: 0; background: none; min-height: 48px; margin-top: 10px; font-weight: 600; font-size: 17px; color: #ffb3a1; }
   .toast {
-    position: fixed; left: 50%; bottom: calc(24px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 20;
+    position: fixed; left: 50%; top: calc(64px + env(safe-area-inset-top)); transform: translateX(-50%); z-index: 4;
     display: flex; align-items: center; gap: 12px; background: var(--slot); color: #fff; border-radius: 12px; padding: 8px 8px 8px 16px;
     box-shadow: 0 8px 30px rgb(0 0 0 / .35); white-space: nowrap; min-height: 50px;
   }
@@ -212,7 +227,6 @@
       <svg width="14" height="9" viewBox="0 0 14 9" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 2l5 5 5-5"/></svg>
     </button>
     <button id="expandBtn" aria-pressed="false">Expand</button>
-    <button id="clearBtn">Clear</button>
     <nav class="menu" id="menu" aria-label="Modes" hidden>
       <button data-mode="calc">Calculator<small>Everyday sums</small></button>
       <button data-mode="date">Date<small>Days from a date until today</small></button>
@@ -220,6 +234,7 @@
       <hr>
       <button id="limitBtn">History limit<small id="limitInfo"></small></button>
       <button id="accountBtn" hidden><span>My backup</span><small id="accountInfo"></small></button>
+      <button id="clearBtn">Delete all history<small id="clearInfo"></small></button>
     </nav>
   </header>
 
@@ -314,6 +329,12 @@
   <button class="skip" id="notNowBtn">Not now</button>
   <button class="skip" id="signOutBtn">Sign out</button>
   <a href="privacy.html">Privacy</a>
+</dialog>
+<dialog id="confirmDlg" aria-labelledby="confirmTitle">
+  <h2 id="confirmTitle"></h2>
+  <p id="confirmText"></p>
+  <button class="btn" id="confirmNo">Keep my history</button>
+  <button class="danger" id="confirmYes">Delete all</button>
 </dialog>
 <dialog id="limitDlg" aria-labelledby="limitTitle">
   <form method="dialog" id="limitForm">
@@ -533,7 +554,7 @@ function renderCloud() {
     : syncState === 'error' ? [syncMsg, 'Try again', () => tokenOk() || canRenew() ? sync() : signIn()] : null;
   bar.hidden = !need || (!out && laterTapped && syncState !== 'error');
   if (need) { text.textContent = need[0]; btn.textContent = need[1]; btn.onclick = need[2]; }
-  $('scroll').scrollTop = $('scroll').scrollHeight;
+  toEnd();
 }
 function openBackup() {
   $('backupTitle').textContent = account ? 'Your history is backed up' : 'Your history, on all your phones';
@@ -567,8 +588,10 @@ function dayName(t) {
   if (d.toDateString() === y.toDateString()) return 'Yesterday';
   return d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
 }
+let atEnd = true, openRow = null;
+function toEnd(force) { if (force) atEnd = true; if (atEnd) $('scroll').scrollTop = $('scroll').scrollHeight; }
 function renderHistory(printed) {
-  const box = $('scroll'); box.textContent = '';
+  const box = $('scroll'), was = box.scrollTop, end = atEnd || printed; box.textContent = ''; openRow = null;
   if (!history.length) {
     const p = document.createElement('p'); p.className = 'empty';
     p.textContent = 'Your results print here. Tap one to use it again.'; box.append(p);
@@ -584,15 +607,19 @@ function renderHistory(printed) {
     history.slice(start).forEach(e => {
       const day = e.t ? dayName(e.t) : '';
       if (day && day !== last) { const d = document.createElement('li'); d.className = 'day'; d.textContent = day; ul.append(d); last = day; }
-      const li = document.createElement('li'), b = document.createElement('button'), l = document.createElement('span'), r = document.createElement('strong');
+      const li = document.createElement('li'), x = document.createElement('button'), b = document.createElement('button'), l = document.createElement('span'), r = document.createElement('strong');
       b.className = 'entry'; [l.textContent, r.textContent] = describe(e);
-      b.append(l, r); b.onclick = () => reuse(e); li.append(b); ul.append(li);
+      b.append(l, r); b.onclick = () => reuse(e);
+      li.className = 'row'; x.className = 'del'; x.innerHTML = '<span>Delete</span><i>✕</i>';
+      x.setAttribute('aria-label', `Delete ${l.textContent}`); x.onclick = () => removeOne(e);
+      li.append(b, x); ul.append(li);
     });
     box.append(ul);
     if (printed) { ul.style.setProperty('--h', ul.lastChild.offsetHeight + 'px'); ul.classList.add('print'); }
-    box.scrollTop = box.scrollHeight;
+    if (showHint) { const h = document.createElement('li'); h.className = 'day tip'; h.textContent = 'Swipe a line left to delete it'; ul.append(h); }
+    if (end) toEnd(true); else box.scrollTop = was;
   }
-  $('clearBtn').disabled = !history.length;
+  $('clearBtn').disabled = !history.length; $('clearInfo').textContent = plural(history.length, 'result');
   $('limitInfo').textContent = `${fmtNum(history.length)} of ${fmtNum(settings.limit)} used`;
   renderNotice();
 }
@@ -612,20 +639,20 @@ function renderNotice() {
   }
   if (full) {
     const k = Math.min(used, Math.max(Math.ceil(lim * .1), used - lim + 1));
-    btn(`Delete oldest ${fmtNum(k)}`, () => removeOldest(k));
-    btn('Clear all', () => removeOldest(used));
+    if (k < used) btn(`Delete oldest ${fmtNum(k)}`, () => askDelete(k));
+    btn('Clear all', () => askDelete());
   } else btn('Dismiss', () => { warnHidden = true; renderNotice(); });
   n.append(p, row);
-  $('scroll').scrollTop = $('scroll').scrollHeight;
+  toEnd();
 }
 function setLimit(n) { settings.limit = n; warnHidden = false; saveSettings(); renderHistory(); }
 
 let toastTimer;
-function toast(text, undo) {
+function toast(text, undo, wait = undo ? 8000 : 2500) {
   const t = $('toast'), b = t.querySelector('button');
   t.querySelector('span').textContent = text; b.hidden = !undo; t.hidden = false;
   b.onclick = () => { t.hidden = true; undo(); };
-  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.hidden = true, undo ? 8000 : 2500);
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.hidden = true, wait);
 }
 function removeOldest(k) {
   if (!k) return;
@@ -633,7 +660,62 @@ function removeOldest(k) {
   history = history.slice(k); store(history); markDeleted(removed); changed(); warnHidden = false; shown = PAGE; renderHistory();
   toast(`${plural(k, 'result')} deleted`, () => {
     history = [...removed.map(e => ({ ...e, id: newId() })), ...history]; store(history); changed(); renderHistory();
+  }, 15000);
+}
+function removeOne(entry) {
+  const at = history.findIndex(e => e.id === entry.id);
+  if (at < 0) return;
+  history = history.filter(e => e.id !== entry.id); store(history); markDeleted([entry]); changed(); renderHistory();
+  toast('Result deleted', () => {
+    history = [...history.slice(0, at), { ...entry, id: newId() }, ...history.slice(at)]; store(history); changed(); renderHistory();
   });
+}
+function askDelete(k) { // leave k out for everything
+  const n = k || history.length;
+  if (!n) return;
+  $('confirmTitle').textContent = k ? `Delete the oldest ${plural(k, 'result')}?` : n === 1 ? 'Delete your only result?' : `Delete all ${plural(n, 'result')}?`;
+  $('confirmText').textContent = account ? 'This also removes them from your backup.' : 'They are not backed up anywhere else.';
+  $('confirmYes').textContent = k ? `Delete oldest ${fmtNum(k)}` : 'Delete all';
+  $('confirmYes').onclick = () => { $('confirmDlg').close(); removeOldest(k ? Math.min(k, history.length) : history.length); };
+  $('confirmDlg').showModal();
+}
+
+/* Swipe a line left to show its Delete button */
+const HINT_KEY = 'calc-swipe-hint';
+let showHint = matchMedia('(hover: none)').matches && history.length > 0 && load(HINT_KEY, 0) < 3;
+if (showHint) put(HINT_KEY, load(HINT_KEY, 0) + 1);
+{
+  const box = $('scroll'); let row = null, onDel = false, x0, y0, from, dx, moving = false, eat = false;
+  const close = () => { if (openRow) openRow.classList.remove('open'); openRow = null; };
+  box.addEventListener('scroll', () => { atEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 40; });
+  document.addEventListener('pointerdown', e => {
+    eat = false; if (openRow && !e.target.closest('.del')) { eat = !!e.target.closest('.entry'); if (!openRow.contains(e.target)) close(); }
+    row = e.pointerType !== 'mouse' && e.isPrimary ? e.target.closest('.row') : null; moving = false; onDel = !!e.target.closest('.del'); x0 = e.clientX; y0 = e.clientY; from = row && row === openRow ? -88 : 0; dx = from;
+  });
+  document.addEventListener('pointermove', e => {
+    if (!row || !e.isPrimary) return;
+    const mx = e.clientX - x0, my = e.clientY - y0;
+    if (!moving) {
+      if (Math.abs(my) > 10 && Math.abs(my) > Math.abs(mx)) { row = null; return; }
+      if (Math.abs(mx) < 10) return;
+      moving = eat = true; row.classList.add('drag');
+    }
+    dx = Math.max(-110, Math.min(0, from + mx)); row.firstChild.style.transform = `translateX(${dx}px)`;
+  });
+  const end = lifted => {
+    if (!row) return;
+    if (lifted && onDel && !moving && row === openRow) {
+      // Browsers can drop the click when a tap follows a swipe quickly, so act on the finger lifting.
+      const del = row.lastChild; row = null; eat = true; setTimeout(() => eat = false, 400);
+      del.onclick(); return;
+    }
+    row.classList.remove('drag'); row.firstChild.style.transform = '';
+    if (moving && dx < -44) { row.classList.add('open'); openRow = row; if (showHint) { showHint = false; put(HINT_KEY, 3); } }
+    else if (row === openRow) close();
+    row = null;
+  };
+  document.addEventListener('pointerup', () => end(true)); document.addEventListener('pointercancel', () => { dx = from; end(false); });
+  box.addEventListener('click', e => { if (eat && e.target.closest('.row')) { e.stopPropagation(); e.preventDefault(); } eat = false; }, true);
 }
 // The number a history row stands for: a sum's result, an interest total or a count of days.
 function entryValue(e) {
@@ -753,11 +835,11 @@ function action(a) {
   evaluated = false; drawCalc();
 }
 $('keys').addEventListener('mousedown', e => e.preventDefault());
-document.addEventListener('click', e => { const b = e.target.closest('.bar button, .entry, .older, .notice button, .toast button'); if (b && e.detail) b.blur(); });
+document.addEventListener('click', e => { const b = e.target.closest('.bar button, .entry, .del, .older, .notice button, .toast button'); if (b && e.detail) b.blur(); });
 $('keys').addEventListener('click', e => { const b = e.target.closest('button'); if (b) b.dataset.a ? action(b.dataset.a) : press(b.dataset.v); });
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape' && !$('menu').hidden) { openMenu(false); $('modeBtn').focus(); return; }
-  if (settings.mode !== 'calc' || $('limitDlg').open || $('backup').open || !$('menu').hidden || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (settings.mode !== 'calc' || document.querySelector('dialog[open]') || !$('menu').hidden || e.ctrlKey || e.metaKey || e.altKey) return;
   if (e.key === 'Enter' && e.target.closest('button')) return;
   const map = { Enter: 'equals', '=': 'equals', Backspace: 'back', Escape: 'clear' };
   let sel;
@@ -905,7 +987,7 @@ function setMode(m) {
   $('app').classList.toggle('form-mode', m !== 'calc');
   document.querySelectorAll('[data-panel]').forEach(p => p.hidden = p.dataset.panel !== m);
   document.querySelectorAll('[data-mode]').forEach(b => b.setAttribute('aria-current', b.dataset.mode === m));
-  draw(); $('scroll').scrollTop = $('scroll').scrollHeight;
+  draw(); toEnd(true);
 }
 function openMenu(o) { $('menu').hidden = !o; $('modeBtn').setAttribute('aria-expanded', o); }
 $('modeBtn').onclick = () => openMenu($('menu').hidden);
@@ -913,10 +995,12 @@ document.addEventListener('click', e => { if (!e.target.closest('#menu, #modeBtn
 document.querySelectorAll('[data-mode]').forEach(b => b.onclick = () => { openMenu(false); setExpanded(false); setMode(b.dataset.mode); });
 function setExpanded(x) {
   $('app').classList.toggle('expanded', x); $('expandBtn').textContent = x ? 'Close' : 'Expand'; $('expandBtn').setAttribute('aria-pressed', x);
-  $('scroll').scrollTop = $('scroll').scrollHeight;
+  toEnd(true);
 }
 $('expandBtn').onclick = () => setExpanded(!$('app').classList.contains('expanded'));
-$('clearBtn').onclick = () => removeOldest(history.length);
+$('clearBtn').onclick = () => { openMenu(false); askDelete(); };
+$('confirmNo').onclick = () => $('confirmDlg').close();
+$('confirmDlg').addEventListener('click', e => { if (e.target === $('confirmDlg')) $('confirmDlg').close(); });
 $('limitBtn').onclick = () => { openMenu(false); $('limitInput').value = settings.limit; $('limitDlg').showModal(); $('limitInput').select(); };
 $('limitCancel').onclick = () => $('limitDlg').close();
 $('limitForm').addEventListener('submit', () => setLimit(parseInt($('limitInput').value, 10)));
