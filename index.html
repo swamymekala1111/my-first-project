@@ -131,8 +131,11 @@
     box-shadow: 0 60px 0 var(--body);
   }
   .slot { height: 8px; margin: 0 2px 12px; border-radius: 4px; background: var(--slot); }
-  .screen { background: var(--screen); border-radius: 14px; padding: 10px 16px 8px; text-align: right; }
+  .screen { position: relative; background: var(--screen); border-radius: 14px; padding: 10px 16px 8px; text-align: right; }
   .sub { min-height: 24px; font-size: 17px; font-weight: 400; color: var(--body-soft); overflow-wrap: anywhere; }
+  .form-mode .sub { padding-left: 76px; min-height: 30px; }
+  .main.m.wrap, .main.s.wrap { line-height: 1.25; min-height: 0; }
+  #clearForm { position: absolute; top: 0; left: 0; min-width: 76px; min-height: 48px; padding: 0 16px; border: 0; background: none; color: var(--op); font-weight: 600; font-size: 16px; text-align: left; }
   .main {
     font-size: 50px; line-height: 1.15; min-height: 58px; font-weight: 600;
     overflow-x: auto; white-space: nowrap; scrollbar-width: none;
@@ -249,6 +252,7 @@
   <main class="machine">
     <div class="slot"></div>
     <div class="screen" aria-live="polite">
+      <button id="clearForm" hidden>Clear</button>
       <div class="sub" id="sub"></div>
       <div class="main" id="main">0</div>
       <div id="alts"></div>
@@ -798,7 +802,6 @@ const isSum = s => /[\d.%][+\-*/]|%/.test(s.replace(/e[+-]/g, 'e'));
 function show(main, sub, alts) {
   const m = $('main'); m.textContent = main; $('sub').textContent = sub;
   m.className = 'main' + (main.length > 21 ? ' s' : main.length > 13 ? ' m' : '') + (alts ? ' wrap' : '');
-  $('sub').hidden = !!alts;
   $('alts').replaceChildren(...(alts || []).map(t => { const d = document.createElement('div'); d.className = 'alt'; d.textContent = t; return d; }));
   m.scrollLeft = m.scrollWidth;
 }
@@ -991,7 +994,18 @@ for (const f of [$('dateForm'), $('intForm')]) {
 $('iP').addEventListener('blur', () => { const n = readNum('iP'); if (n !== null) $('iP').value = fmtNum($('iP').value.replace(/[,\s₹]/g, '')); });
 
 /* ---------- modes, menu, limit ---------- */
-function draw() { ({ calc: drawCalc, date: drawDate, interest: drawInterest })[settings.mode](); }
+// What has been typed on the Date and Interest screens. Clear empties it but keeps choices such as Simple or Compound.
+const FORMS = { date: { key: 'd', end: 'dTo', ids: ['dFrom'] }, interest: { key: 'i', end: 'iTo', ids: ['iP', 'iR', 'iDays', 'iFrom'] } };
+function draw() {
+  ({ calc: drawCalc, date: drawDate, interest: drawInterest })[settings.mode]();
+  const f = FORMS[settings.mode];
+  $('clearForm').hidden = !f || (toToday[f.key] && f.ids.every(id => !$(id).value));
+}
+$('clearForm').onclick = () => {
+  const f = FORMS[settings.mode], ids = [...f.ids, f.end], old = ids.map(id => $(id).value), today = toToday[f.key];
+  ids.forEach(id => $(id).value = ''); toToday[f.key] = true; refreshToday(); draw();
+  toast('Cleared', () => { ids.forEach((id, n) => $(id).value = old[n]); toToday[f.key] = today; refreshToday(); draw(); });
+};
 function setMode(m) {
   if (!NAMES[m]) m = 'calc';
   settings.mode = m; saveSettings(); $('modeName').textContent = NAMES[m];
