@@ -197,6 +197,7 @@
   #backup .skip { background: none; margin: 6px 0; }
   #backup a { color: var(--body-soft); font-size: 14px; display: inline-block; padding: 8px; }
   #confirmDlg button { width: 100%; } #confirmDlg .danger { border: 0; background: none; min-height: 48px; margin-top: 10px; font-weight: 600; font-size: 17px; color: #ffb3a1; }
+  #backup .close { position: absolute; top: 8px; right: 8px; width: 48px; height: 48px; margin: 0; padding: 0; border: 0; background: none; color: #fff; font-size: 20px; }
   #backupText { white-space: pre-line; overflow-wrap: anywhere; }
   .toast {
     position: fixed; left: 50%; top: calc(64px + env(safe-area-inset-top)); transform: translateX(-50%); z-index: 4;
@@ -330,6 +331,7 @@
   <button class="skip" id="notNowBtn">Not now</button>
   <button class="skip" id="signOutBtn">Sign out</button>
   <a href="privacy.html">Privacy</a>
+  <button class="close" id="backupClose" aria-label="Close">✕</button>
 </dialog>
 <dialog id="confirmDlg" aria-labelledby="confirmTitle">
   <h2 id="confirmTitle"></h2>
@@ -1007,7 +1009,12 @@ function setExpanded(x) {
 $('expandBtn').onclick = () => setExpanded(!$('app').classList.contains('expanded'));
 $('clearBtn').onclick = () => { openMenu(false); askDelete(); };
 $('confirmNo').onclick = () => $('confirmDlg').close();
-$('confirmDlg').addEventListener('click', e => { if (e.target === $('confirmDlg')) $('confirmDlg').close(); });
+$('backupClose').onclick = () => $('backup').close();
+// Tapping outside a window closes it.
+['backup', 'confirmDlg', 'limitDlg'].forEach(id => $(id).addEventListener('click', e => {
+  const d = $(id), b = d.getBoundingClientRect();
+  if (e.target === d && (e.clientX < b.left || e.clientX > b.right || e.clientY < b.top || e.clientY > b.bottom)) d.close();
+}));
 $('limitBtn').onclick = () => { openMenu(false); $('limitInput').value = settings.limit; $('limitDlg').showModal(); $('limitInput').select(); };
 $('limitCancel').onclick = () => $('limitDlg').close();
 $('limitForm').addEventListener('submit', () => setLimit(parseInt($('limitInput').value, 10)));
