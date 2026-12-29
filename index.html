@@ -197,6 +197,7 @@
   #backup .skip { background: none; margin: 6px 0; }
   #backup a { color: var(--body-soft); font-size: 14px; display: inline-block; padding: 8px; }
   #confirmDlg button { width: 100%; } #confirmDlg .danger { border: 0; background: none; min-height: 48px; margin-top: 10px; font-weight: 600; font-size: 17px; color: #ffb3a1; }
+  #backupText { white-space: pre-line; overflow-wrap: anywhere; }
   .toast {
     position: fixed; left: 50%; top: calc(64px + env(safe-area-inset-top)); transform: translateX(-50%); z-index: 4;
     display: flex; align-items: center; gap: 12px; background: var(--slot); color: #fff; border-radius: 12px; padding: 8px 8px 8px 16px;
@@ -403,7 +404,6 @@ const OFFER_AFTER = 5, OFFER_KEY = 'calc-backup-offer';
 const offerNow = () => history.length >= load(OFFER_KEY, OFFER_AFTER);
 const snoozeOffer = () => { put(OFFER_KEY, history.length + 25); renderCloud(); };
 const BACKUP_KEY = 'calc-last-backup', RENEW_KEY = 'calc-renew', ASK_AFTER = 24 * 3600 * 1000;
-if (account && !load(BACKUP_KEY, 0)) put(BACKUP_KEY, Date.now());
 // Google's access lasts an hour. Asking every time would nag, so ask only when results have waited a day.
 const backupOverdue = () => load(DIRTY_KEY, false) && Date.now() - load(BACKUP_KEY, 0) > ASK_AFTER;
 const canRenew = () => !!HELPER_URL && !!load(RENEW_KEY, null);
@@ -541,9 +541,14 @@ function sync() {
   })();
   return syncing;
 }
-const backupState = () => ({ busy: 'Backing up…', ok: 'Backed up', expired: load(DIRTY_KEY, false) ? 'New results to back up' : `Last backed up ${dayName(load(BACKUP_KEY, 0))}`, offline: 'No internet. Will back up later', wait: 'Will back up later', error: syncMsg })[syncState] || '';
+const backupState = () => ({ busy: 'Backing up…', ok: 'Backed up', expired: load(DIRTY_KEY, false) ? 'New results to back up' : lastBackup() || 'Backed up', offline: 'No internet. Will back up later', wait: 'Will back up later', error: syncMsg })[syncState] || '';
+function lastBackup() {
+  const t = load(BACKUP_KEY, 0); if (!t) return '';
+  return `Last backup: ${dayName(t)}, ${new Date(t).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', hour12: true })}`;
+}
 function renderCloud() {
   if (!cloudOn()) return;
+  if ($('backup').open) renderBackup();
   $('accountBtn').hidden = false;
   $('accountInfo').textContent = account ? backupState() || account.email : 'Your history, on all your phones';
   const bar = $('cloud'), [text, btn] = bar.children, out = !account && !tokenOk();
@@ -556,13 +561,15 @@ function renderCloud() {
   if (need) { text.textContent = need[0]; btn.textContent = need[1]; btn.onclick = need[2]; }
   toEnd();
 }
-function openBackup() {
+function openBackup() { renderBackup(); $('backup').showModal(); }
+function renderBackup() {
   $('backupTitle').textContent = account ? 'Your history is backed up' : 'Your history, on all your phones';
   if (account && syncState !== 'ok' && syncState !== 'busy') $('backupTitle').textContent = 'Your backup';
-  $('backupText').textContent = account ? syncState === 'ok' ? account.email : `${account.email}. ${backupState()}` : 'Saved in your own Google Drive. Only you can open it.';
+  const last = lastBackup(), state = backupState();
+  $('backupText').textContent = account ? [account.email, last, syncState !== 'ok' && state !== last && state].filter(Boolean).join('\n')
+    : 'Saved in your own Google Drive. Only you can open it.';
   $('googleBtn').hidden = $('notNowBtn').hidden = !!account; $('doneBtn').hidden = $('signOutBtn').hidden = !account;
   $('doneBtn').textContent = syncState === 'expired' ? 'Back up now' : 'Done';
-  $('backup').showModal();
 }
 
 /* ---------- number formatting ---------- */
