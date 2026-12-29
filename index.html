@@ -603,8 +603,25 @@ function removeOldest(k) {
     history = [...removed.map(e => ({ ...e, id: newId() })), ...history]; store(history); changed(); renderHistory();
   });
 }
+// The number a history row stands for: a sum's result, an interest total or a count of days.
+function entryValue(e) {
+  if (e.mode === 'date') return parseFloat(e.show.split('\n').pop().replace(/,/g, ''));
+  if (e.mode === 'interest') return parseFloat(e.show.replace(/[₹,]/g, ''));
+  return e.result;
+}
+// Puts a history number into the sum being typed, replacing any number already typed after the sign.
+function insertValue(n) {
+  let base = input.replace(/(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?%?$/, '');
+  if (n < 0) { // 10 − (−3) reads as 10 + 3
+    const last = base.slice(-1), head = base.slice(0, -1);
+    if (last === '-') base = !head || isOp(head.slice(-1)) ? head : head + '+';
+    else base = last === '+' ? head + '-' : base + '-';
+  }
+  input = base + String(Math.abs(n)); drawCalc();
+}
 function reuse(e) {
   setExpanded(false);
+  if (settings.mode === 'calc' && !evaluated && (input === '-' || isSum(input))) return insertValue(entryValue(e));
   if (e.mode === 'date') { $('dFrom').value = e.data.from; $('dTo').value = e.data.to; setCount(e.data.count); toToday.d = false; setMode('date'); }
   else if (e.mode === 'interest') { fillInterest(e.data); setMode('interest'); }
   else { input = String(e.result); evaluated = true; lastSum = e.expr; setMode('calc'); }
