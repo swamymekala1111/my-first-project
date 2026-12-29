@@ -85,15 +85,13 @@
   .scroll { flex: 1; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; }
   .rows { list-style: none; margin: auto 0 0; padding: 4px 0 8px; }
   .rows .day { padding: 8px 16px 2px; font-size: 14px; color: var(--ink-soft); }
-  .entry {
-    width: 100%; border: 0; background: none; padding: 6px 16px; text-align: left;
-    display: flex; justify-content: space-between; align-items: baseline; gap: 14px;
-  }
-  .entry span { color: var(--ink-soft); font-size: 15px; overflow-wrap: anywhere; }
-  .entry strong { font-size: 19px; font-weight: 600; text-align: right; white-space: pre-line; overflow-wrap: anywhere; max-width: 60%; flex-shrink: 0; }
-  @media (hover: hover) { .entry:hover { background: var(--rule); } }
-  .entry:active { background: var(--rule); }
-  .entry:focus-visible { outline-offset: -3px; }
+  .entry { display: flex; width: 100%; }
+  .entry button { border: 0; background: none; color: var(--ink); padding: 7px 16px; min-height: 38px; }
+  .entry .sum { flex: 1; min-width: 0; text-align: left; color: var(--ink-soft); font-size: 15px; font-weight: 400; overflow-wrap: anywhere; padding-right: 8px; }
+  .entry .ans { flex-shrink: 0; min-width: 96px; max-width: 62%; padding-left: 8px; text-align: right; font-size: 19px; font-weight: 600; white-space: pre-line; overflow-wrap: anywhere; }
+  @media (hover: hover) { .entry button:hover { background: var(--rule); } }
+  .entry button:active { background: var(--rule); }
+  .entry button:focus-visible { outline-offset: -3px; }
   .row { position: relative; overflow: hidden; touch-action: pan-y; }
   .row .entry { position: relative; z-index: 1; background: var(--paper); transition: transform .18s ease-out; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
   .row.drag .entry { transition: none; }
@@ -105,7 +103,7 @@
     .del { z-index: 2; width: 34px; opacity: 0; background: none; color: #b3341d; font-size: 18px; }
     .del span { display: none; } .del i { display: inline; }
     .row:hover .del, .del:focus-visible { opacity: 1; }
-    .row:hover .entry, .row:focus-within .entry { background: var(--rule); padding-right: 38px; }
+    .row:hover .ans, .row:focus-within .ans { padding-right: 38px; }
   }
   .older { display: block; margin: 6px auto; border: 0; background: none; color: var(--ink); text-decoration: underline; min-height: 40px; }
   .empty { margin: auto; padding: 16px 28px; text-align: center; color: var(--ink-soft); }
@@ -608,7 +606,7 @@ function renderHistory(printed) {
   const box = $('scroll'), was = box.scrollTop, end = atEnd || printed; box.textContent = ''; openRow = null;
   if (!history.length) {
     const p = document.createElement('p'); p.className = 'empty';
-    p.textContent = 'Your results print here. Tap one to use it again.'; box.append(p);
+    p.textContent = 'Your results print here. Tap a sum to edit it, or its answer to use it.'; box.append(p);
   } else {
     const start = Math.max(0, history.length - shown);
     if (start) {
@@ -621,9 +619,9 @@ function renderHistory(printed) {
     history.slice(start).forEach(e => {
       const day = e.t ? dayName(e.t) : '';
       if (day && day !== last) { const d = document.createElement('li'); d.className = 'day'; d.textContent = day; ul.append(d); last = day; }
-      const li = document.createElement('li'), x = document.createElement('button'), b = document.createElement('button'), l = document.createElement('span'), r = document.createElement('strong');
+      const li = document.createElement('li'), x = document.createElement('button'), b = document.createElement('div'), l = document.createElement('button'), r = document.createElement('button');
       b.className = 'entry'; [l.textContent, r.textContent] = describe(e);
-      b.append(l, r); b.onclick = () => reuse(e);
+      b.append(l, r); l.className = 'sum'; r.className = 'ans'; l.onclick = () => recall(e); r.onclick = () => reuse(e);
       li.className = 'row'; x.className = 'del'; x.innerHTML = '<span>Delete</span><i>✕</i>';
       x.setAttribute('aria-label', `Delete ${l.textContent}`); x.onclick = () => removeOne(e);
       li.append(b, x); ul.append(li);
@@ -748,9 +746,16 @@ function insertValue(n) {
   }
   input = base + String(Math.abs(n)); drawCalc();
 }
-function reuse(e) {
+// Touching a calculation brings all of it back to edit. Its old line stays in the history.
+function recall(e) {
+  if (e.mode === 'date' || e.mode === 'interest') return reuse(e, true);
+  const old = !evaluated && input && input !== e.expr ? input : '';
+  setExpanded(false); input = e.expr; evaluated = false; setMode('calc');
+  if (old) toast('Your sum was replaced', () => { input = old; evaluated = false; setMode('calc'); });
+}
+function reuse(e, open) {
   setExpanded(false);
-  if (settings.mode === 'calc' && !evaluated && (input === '-' || isSum(input))) return insertValue(entryValue(e));
+  if (!open && settings.mode === 'calc' && !evaluated && (input === '-' || isSum(input))) return insertValue(entryValue(e));
   if (e.mode === 'date') { $('dFrom').value = e.data.from; $('dTo').value = e.data.to; setCount(e.data.count); toToday.d = false; setMode('date'); }
   else if (e.mode === 'interest') { fillInterest(e.data); setMode('interest'); }
   else { input = String(e.result); evaluated = true; lastSum = e.expr; setMode('calc'); }
@@ -801,7 +806,9 @@ const isSum = s => /[\d.%][+\-*/]|%/.test(s.replace(/e[+-]/g, 'e'));
 
 function show(main, sub, alts) {
   const m = $('main'); m.textContent = main; $('sub').textContent = sub;
-  m.className = 'main' + (main.length > 21 ? ' s' : main.length > 13 ? ' m' : '') + (alts ? ' wrap' : '');
+  const size = c => m.className = 'main' + c + (alts ? ' wrap' : ''), wide = () => m.scrollWidth > m.clientWidth;
+  if (alts) size(main.length > 21 ? ' s' : main.length > 13 ? ' m' : '');
+  else { size(''); if (wide()) size(' m'); if (wide()) size(' s'); } // the largest size that fits
   $('alts').replaceChildren(...(alts || []).map(t => { const d = document.createElement('div'); d.className = 'alt'; d.textContent = t; return d; }));
   m.scrollLeft = m.scrollWidth;
 }
@@ -849,7 +856,7 @@ function action(a) {
   evaluated = false; drawCalc();
 }
 $('keys').addEventListener('mousedown', e => e.preventDefault());
-document.addEventListener('click', e => { const b = e.target.closest('.bar button, .entry, .del, .older, .notice button, .toast button'); if (b && e.detail) b.blur(); });
+document.addEventListener('click', e => { const b = e.target.closest('.bar button, .entry button, .del, .older, .notice button, .toast button'); if (b && e.detail) b.blur(); });
 $('keys').addEventListener('click', e => { const b = e.target.closest('button'); if (b) b.dataset.a ? action(b.dataset.a) : press(b.dataset.v); });
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape' && !$('menu').hidden) { openMenu(false); $('modeBtn').focus(); return; }
