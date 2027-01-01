@@ -72,6 +72,7 @@
   .menu small { display: block; font-size: 14px; font-weight: 400; color: var(--ink-soft); }
   .menu button[aria-current="true"] { background: var(--rule); }
   .menu #clearBtn { color: #b3341d; } .menu button:disabled { opacity: .5; cursor: default; }
+  .menu { max-height: calc(100vh - 70px); max-height: calc(100dvh - 70px); overflow-y: auto; }
   .menu hr { border: 0; border-top: 1px solid var(--rule); margin: 6px 12px; }
 
   /* Paper roll */
@@ -147,8 +148,11 @@
     height: clamp(46px, 7.4vh, 64px); height: clamp(46px, 7.4dvh, 64px); border: 0; border-radius: 13px;
     background: var(--key); color: var(--key-ink); font-size: 27px; font-weight: 600; padding: 4px 0 0;
     box-shadow: 0 4px 0 var(--key-edge); transition: transform .08s ease-out, box-shadow .08s ease-out;
-    user-select: none; -webkit-user-select: none;
+    user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
   }
+  /* Down at once, up with a little spring. */
+  .keys button:active, .keys button.down { transition-duration: 0s; }
+  .keys .tick { width: 100%; height: 100%; margin: 0; opacity: 0; z-index: 1; clip-path: inset(0 round 13px); touch-action: manipulation; -webkit-touch-callout: none; }
   .keys button:active, .keys button.down { transform: translateY(4px); box-shadow: 0 0 0 var(--key-edge); }
   .keys .fn { background: #7fb0ab; color: #0c3438; --key-edge: #4c827d; }
   .keys .op { background: var(--op); color: var(--op-ink); --key-edge: var(--op-edge); }
@@ -235,6 +239,7 @@
       <button data-mode="date">Date<small>Days from a date until today</small></button>
       <button data-mode="interest">Interest<small>Amount from principal, rate and days</small></button>
       <hr>
+      <button id="hapticBtn" hidden aria-pressed="true">Key vibration<small id="hapticInfo"></small></button>
       <button id="limitBtn">History limit<small id="limitInfo"></small></button>
       <button id="accountBtn" hidden><span>My backup</span><small id="accountInfo"></small></button>
       <button id="clearBtn">Delete all history<small id="clearInfo"></small></button>
@@ -365,7 +370,7 @@ const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2
 function loadHistory() { const h = load(HISTORY_KEY, []); return Array.isArray(h) ? h.map(e => e.id ? e : { ...e, id: newId() }) : []; }
 let history = loadHistory();
 const settings = Object.assign(
-  { limit: 1000, mode: 'calc', countStart: true, unit: 'month', time: 'dates', type: 'simple', basis: '30', freq: '1' },
+  { limit: 1000, mode: 'calc', countStart: true, unit: 'month', time: 'dates', type: 'simple', basis: '30', freq: '1', haptic: true },
   load(SETTINGS_KEY, {}));
 let storageFull = false, warnHidden = false, shown = PAGE;
 
@@ -855,9 +860,53 @@ function action(a) {
   input = a === 'clear' ? '' : input.slice(0, big ? -big[0].length : -1);
   evaluated = false; drawCalc();
 }
-$('keys').addEventListener('mousedown', e => e.preventDefault());
+/* Keys act when the finger touches them. = and AC wait for it to lift, so sliding away cancels them. */
+const keyUnder = new Map(); // the iPhone tick switch lying over each key
+const keyOf = t => keyUnder.get(t) || t.closest('button');
+const touched = new Map(); // keys already handled by touch, whose click must be ignored
+const held = new Map(); // fingers now on the keys
+const canVibrate = typeof navigator.vibrate === 'function' && matchMedia('(pointer: coarse)').matches;
+const canTick = !canVibrate && 'switch' in HTMLInputElement.prototype && matchMedia('(pointer: coarse)').matches;
+const run = b => b.dataset.a ? action(b.dataset.a) : press(b.dataset.v);
+const waits = b => b.dataset.a === 'clear' || b.dataset.a === 'equals';
+$('keys').addEventListener('pointerdown', e => {
+  const b = keyOf(e.target);
+  if (!b || e.button) return;
+  // A finger still on = counts before the next key, so quick typing keeps its order.
+  held.forEach(h => { if (h.wait) { h.wait = false; run(h.b); } });
+  const h = { b, wait: waits(b) }; held.set(e.pointerId, h); touched.set(b, h); b.classList.add('down');
+  if (canVibrate && settings.haptic) navigator.vibrate(15);
+  if (!h.wait) run(b);
+});
+function release(e, lifted) {
+  const h = held.get(e.pointerId); if (!h) return;
+  held.delete(e.pointerId);
+  const r = h.b.getBoundingClientRect(), on = e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top - 4 && e.clientY <= r.bottom + 4;
+  setTimeout(() => { if (![...held.values()].some(o => o.b === h.b)) h.b.classList.remove('down'); }, 60);
+  setTimeout(() => { if (touched.get(h.b) === h) touched.delete(h.b); }, 500);
+  if (h.wait && lifted && on) run(h.b);
+}
+document.addEventListener('pointerup', e => release(e, true));
+document.addEventListener('pointercancel', e => release(e, false));
+$('keys').addEventListener('click', e => { const b = keyOf(e.target); if (b && !touched.has(b)) run(b); }); // keyboards and screen readers
+$('keys').addEventListener('mousedown', e => { if (!keyUnder.has(e.target)) e.preventDefault(); });
+$('keys').addEventListener('contextmenu', e => e.preventDefault());
+
+// iPhones give web apps no vibration, but their own switch ticks when a finger taps it. So an unseen one lies over each key.
+function drawHaptic() {
+  $('hapticBtn').hidden = !canVibrate && !canTick;
+  $('hapticInfo').textContent = settings.haptic ? 'On' : 'Off'; $('hapticBtn').setAttribute('aria-pressed', settings.haptic);
+  if (!canTick || settings.haptic === keyUnder.size > 0) return;
+  if (!settings.haptic) { keyUnder.forEach((b, t) => { t.remove(); b.style.gridArea = ''; }); keyUnder.clear(); return; }
+  $('keys').querySelectorAll('button').forEach((b, i) => {
+    const t = document.createElement('input'); t.type = 'checkbox'; t.setAttribute('switch', ''); t.className = 'tick'; t.tabIndex = -1; t.setAttribute('aria-hidden', 'true');
+    b.style.gridArea = t.style.gridArea = `${Math.floor(i / 4) + 1} / ${i % 4 + 1}`;
+    keyUnder.set(t, b); $('keys').append(t);
+  });
+}
+$('hapticBtn').onclick = () => { settings.haptic = !settings.haptic; saveSettings(); drawHaptic(); if (settings.haptic && canVibrate) navigator.vibrate(15); };
+drawHaptic();
 document.addEventListener('click', e => { const b = e.target.closest('.bar button, .entry button, .del, .older, .notice button, .toast button'); if (b && e.detail) b.blur(); });
-$('keys').addEventListener('click', e => { const b = e.target.closest('button'); if (b) b.dataset.a ? action(b.dataset.a) : press(b.dataset.v); });
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape' && !$('menu').hidden) { openMenu(false); $('modeBtn').focus(); return; }
   if (settings.mode !== 'calc' || document.querySelector('dialog[open]') || !$('menu').hidden || e.ctrlKey || e.metaKey || e.altKey) return;
